@@ -149,18 +149,37 @@ async function requestOnce<T>(method: string, path: string, body?: unknown): Pro
   throw new GoedgeplaatstApiError("Onbekende fout bij GoedGeplaatst-aanroep.");
 }
 
+/** Flattens one error value, however GoedGeplaatst happened to shape it:
+ * a plain string, {field, message|code}, or a nested object of its own
+ * (e.g. {"type-missing": "missing field: type"}). */
+function describeOneError(key: string | null, value: unknown): string {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const nested = Object.entries(value as Record<string, unknown>)
+      .map(([k, v]) => describeOneError(k, v))
+      .filter(Boolean)
+      .join("; ");
+    return nested || (key ? `${key}: onbekende fout` : "onbekende fout");
+  }
+  const anyVal = value as Record<string, unknown> | string | number;
+  const text = typeof anyVal === "object" ? JSON.stringify(anyVal) : String(anyVal);
+  return key && !Number.isFinite(Number(key)) ? `${key}: ${text}` : text;
+}
+
 function summarizeErrors(errors: unknown): string {
-  if (!Array.isArray(errors) || errors.length === 0) return "GoedGeplaatst meldde een fout zonder details.";
-  return errors
-    .map((e) => {
-      if (e && typeof e === "object") {
-        const anyE = e as Record<string, unknown>;
-        return [anyE.field, anyE.message ?? anyE.code].filter(Boolean).join(": ");
-      }
-      return String(e);
-    })
-    .filter(Boolean)
-    .join("; ");
+  // GoedGeplaatst's error envelope isn't consistently an array -- a field
+  // validation failure comes back as an OBJECT keyed by field name (and
+  // sometimes numeric-looking keys for positional errors), confirmed live:
+  // {"0":"missing field: externalAdId","1":{"type-missing":"missing field: type"}}.
+  if (Array.isArray(errors)) {
+    if (errors.length === 0) return "GoedGeplaatst meldde een fout zonder details.";
+    return errors.map((e) => describeOneError(null, e)).filter(Boolean).join("; ");
+  }
+  if (errors && typeof errors === "object") {
+    const parts = Object.entries(errors as Record<string, unknown>).map(([k, v]) => describeOneError(k, v));
+    return parts.filter(Boolean).join("; ") || "GoedGeplaatst meldde een fout zonder details.";
+  }
+  if (typeof errors === "string" && errors.trim()) return errors;
+  return "GoedGeplaatst meldde een fout zonder details.";
 }
 
 export async function goedgeplaatstRequest<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
