@@ -111,7 +111,17 @@ const RATE_LIMIT_BASE_DELAY_MS = 1000;
 // was still running. Pacing every call through one shared bucket first
 // means the whole process — not just one call site — never exceeds the
 // real Shopify budget, however many features are calling in at once.
-const SHOPIFY_RATE_LIMIT = { sustainedPerSecond: 1.8, burst: 2 };
+// Shopify's REST Admin API is a leaky bucket of 40 requests, refilling at
+// 2/second (per shopify.dev's rate-limit docs) — NOT "2 requests total before
+// waiting". The first tuning of this limiter used burst: 2, which throttled
+// every single multi-call flow (quick-create's ~15-20 metafield writes,
+// GoedGeplaatst's preview build) down to one call roughly every half second
+// even when nothing else was competing for the budget, costing the original
+// speed for no real safety benefit. burst: 40 restores that — any flow under
+// the bucket size runs at full speed — while sustainedPerSecond still caps
+// the long-run rate so a bulk job or webhook cascade can't outrun the real
+// limit the way the pre-limiter code did.
+const SHOPIFY_RATE_LIMIT = { sustainedPerSecond: 1.95, burst: 40 };
 let shopifyTokens = SHOPIFY_RATE_LIMIT.burst;
 let shopifyLastRefillMs = Date.now();
 
