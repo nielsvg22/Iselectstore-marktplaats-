@@ -91,22 +91,40 @@ function parseNextPageInfo(linkHeader: string | null): string | null {
 }
 
 /** Mirrors the original shopifyFetch's implicit `any` (raw Shopify REST JSON) so existing callers are unaffected. */
+// Shopify's REST Admin API allows ~2 requests/second per app+shop. Nothing
+// in this client paced calls to that, so any burst (the watermark feature's
+// per-image fetch+upload+reposition+delete sequence in particular) hit 429s
+// routinely -- previously only ever handled ad hoc, per call site (see
+// app/api/shopify/dedupe-product-images/route.ts's own retry loop). Centralizing
+// the retry here means every caller gets it for free, watermarking included.
+const RATE_LIMIT_MAX_ATTEMPTS = 5;
+const RATE_LIMIT_BASE_DELAY_MS = 1000;
+
 async function shopifyFetchRaw(path: string, init?: RequestInit): Promise<{ data: any; nextPageInfo: string | null }> {
   const { domain, token, version } = await config();
-  const res = await fetch(`https://${domain}/admin/api/${version}${path}`, {
-    ...init,
-    headers: {
-      "X-Shopify-Access-Token": token,
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Shopify API ${res.status}: ${body}`);
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(`https://${domain}/admin/api/${version}${path}`, {
+      ...init,
+      headers: {
+        "X-Shopify-Access-Token": token,
+        "Content-Type": "application/json",
+        ...(init?.headers || {}),
+      },
+      cache: "no-store",
+    });
+    if (res.status === 429 && attempt < RATE_LIMIT_MAX_ATTEMPTS - 1) {
+      const retryAfterHeader = res.headers.get("retry-after");
+      const retryAfterMs = retryAfterHeader ? Math.ceil(parseFloat(retryAfterHeader) * 1000) : RATE_LIMIT_BASE_DELAY_MS * (attempt + 1);
+      await res.text().catch(() => {});
+      await new Promise((r) => setTimeout(r, retryAfterMs));
+      continue;
+    }
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Shopify API ${res.status}: ${body}`);
+    }
+    return { data: await res.json(), nextPageInfo: parseNextPageInfo(res.headers.get("link")) };
   }
-  return { data: await res.json(), nextPageInfo: parseNextPageInfo(res.headers.get("link")) };
 }
 
 async function shopifyFetch(path: string, init?: RequestInit) {
