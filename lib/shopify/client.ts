@@ -100,9 +100,44 @@ function parseNextPageInfo(linkHeader: string | null): string | null {
 const RATE_LIMIT_MAX_ATTEMPTS = 5;
 const RATE_LIMIT_BASE_DELAY_MS = 1000;
 
+// Process-wide token bucket, same pattern as lib/goedgeplaatst/client.ts's
+// own limiter. The retry-with-backoff above only reacted to a 429 AFTER it
+// already happened — with several independent callers in flight at once
+// (a products/update webhook's own chain of Shopify calls, a bulk dedupe
+// script, the quick-create extension, GoedGeplaatst's own preview build)
+// each call site retried blind to how many others were also hammering the
+// same 2-req/s budget, so the aggregate rate stayed well over the limit and
+// every caller kept re-triggering fresh 429s for as long as any one of them
+// was still running. Pacing every call through one shared bucket first
+// means the whole process — not just one call site — never exceeds the
+// real Shopify budget, however many features are calling in at once.
+const SHOPIFY_RATE_LIMIT = { sustainedPerSecond: 1.8, burst: 2 };
+let shopifyTokens = SHOPIFY_RATE_LIMIT.burst;
+let shopifyLastRefillMs = Date.now();
+
+function refillShopifyTokens() {
+  const now = Date.now();
+  const elapsedSeconds = (now - shopifyLastRefillMs) / 1000;
+  shopifyTokens = Math.min(SHOPIFY_RATE_LIMIT.burst, shopifyTokens + elapsedSeconds * SHOPIFY_RATE_LIMIT.sustainedPerSecond);
+  shopifyLastRefillMs = now;
+}
+
+async function acquireShopifyToken(): Promise<void> {
+  for (;;) {
+    refillShopifyTokens();
+    if (shopifyTokens >= 1) {
+      shopifyTokens -= 1;
+      return;
+    }
+    const waitMs = Math.ceil(((1 - shopifyTokens) / SHOPIFY_RATE_LIMIT.sustainedPerSecond) * 1000);
+    await new Promise((r) => setTimeout(r, Math.max(waitMs, 25)));
+  }
+}
+
 async function shopifyFetchRaw(path: string, init?: RequestInit): Promise<{ data: any; nextPageInfo: string | null }> {
   const { domain, token, version } = await config();
   for (let attempt = 0; ; attempt++) {
+    await acquireShopifyToken();
     const res = await fetch(`https://${domain}/admin/api/${version}${path}`, {
       ...init,
       headers: {
