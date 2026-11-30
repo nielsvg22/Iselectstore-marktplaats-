@@ -279,9 +279,15 @@ function QuickCreateAction() {
         );
         return;
       }
+      // Deze aanroep schrijft het product plus ~10-15 losse metafields na
+      // elkaar (zie lib/shopify/client.ts setProductMetafields) — met de
+      // procesbrede Shopify-snelheidsbegrenzer (voorkomt 429's bij gelijktijdige
+      // achtergrondtaken) loopt dat op, dus een ruimere timeout dan de 20s-
+      // default is hier nodig, niet een teken dat er iets vastloopt.
       const res = await callBackend("/api/shopify/quick-create", {
         token,
         body: { productType, status, values: validation.values },
+        timeoutMs: 60000,
       });
       if (!res.ok) {
         setFormError(res.error);

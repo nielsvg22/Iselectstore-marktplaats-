@@ -30,7 +30,7 @@ export async function getIdToken(timeoutMs = 8000) {
   }
 }
 
-export async function callBackend(path, { method = "POST", token, body } = {}) {
+export async function callBackend(path, { method = "POST", token, body, timeoutMs = 20000 } = {}) {
   let response;
   try {
     response = await fetch(`${BACKEND_URL}${path}`, {
@@ -41,7 +41,7 @@ export async function callBackend(path, { method = "POST", token, body } = {}) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout
-        ? AbortSignal.timeout(20000)
+        ? AbortSignal.timeout(timeoutMs)
         : undefined,
     });
   } catch (err) {
