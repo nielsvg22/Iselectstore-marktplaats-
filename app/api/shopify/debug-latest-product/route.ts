@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
       method: "POST",
       headers: { "X-Shopify-Access-Token": token, "Content-Type": "application/json" },
       body: JSON.stringify({
-        query: `query { products(first: 10, sortKey: CREATED_AT, reverse: true) { edges { node { legacyResourceId title createdAt images(first: 10) { edges { node { url width height } } } } } } }`,
+        query: `query { products(first: 10, sortKey: CREATED_AT, reverse: true) { edges { node { legacyResourceId title createdAt images(first: 10) { edges { node { url width height } } } metafields(namespace: "app--428689915905--mkt", first: 40) { edges { node { key value } } } } } } }`,
       }),
       cache: "no-store",
     });
