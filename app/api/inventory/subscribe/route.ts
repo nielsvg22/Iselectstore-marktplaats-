@@ -5,6 +5,83 @@ import { resolveProductIdentity } from "@/services/shopify/productIdentity";
 import { consumeRateLimit } from "@/lib/rateLimit";
 import { createEmailProvider } from "@/services/notifications/emailProviderFactory";
 
+// iSelectStore huisstijl (zie docs/notifications/brand.css en assets/theme.css
+// in het theme-repo): navy #1f3049, koraal #f9858b/koraal-ink #ef6570,
+// lichtblauw/lichtroze kaartachtergronden, Poppins met Arial/Helvetica-fallback.
+// Logo eenmalig geüpload naar Shopify Files (zie app/api/shopify/upload-image) —
+// een permanente cdn.shopify.com-URL, geen lokaal bestand (mailclients kunnen
+// geen relatieve/lokale paden laden).
+const BRAND = {
+  navy: "#1f3049",
+  coral: "#f9858b",
+  coralInk: "#ef6570",
+  lightpink: "#ffe6ed",
+  lightblue: "#e4ecf4",
+  muted: "#6b7280",
+  anthracite: "#25292d",
+  line: "#e4ecf4",
+  logoUrl: "https://cdn.shopify.com/s/files/1/1101/0365/8887/files/iselectstore-email-logo.png?v=1796059153",
+};
+
+function escapeHtml(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** Shared branded email shell for the inventory-notification mails — same
+ * logo/colors/type as the live storefront and the Shopify notification
+ * templates (docs/notifications/ in the theme repo), so these read as one
+ * system rather than a generic transactional email. */
+function brandedEmailHtml(params: {
+  eyebrow: string;
+  heading: string;
+  intro: string | null;
+  rows: [string, string][];
+  cta: { label: string; href: string };
+}): string {
+  const rowsHtml = params.rows
+    .map(
+      ([label, value], i) => `
+                  <p style="margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:${BRAND.muted};">${escapeHtml(label)}</p>
+                  <p style="margin:0 0 ${i === params.rows.length - 1 ? 0 : 16}px;font-size:15px;font-weight:600;color:${BRAND.navy};">${escapeHtml(value)}</p>`
+    )
+    .join("");
+
+  return `
+  <div style="background:${BRAND.lightblue};padding:40px 16px;font-family:'Poppins',Arial,Helvetica,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid ${BRAND.line};">
+      <tr>
+        <td style="background:#ffffff;padding:28px 32px 20px;text-align:left;border-bottom:1px solid ${BRAND.line};">
+          <img src="${BRAND.logoUrl}" alt="iSelectStore" width="160" style="display:block;max-width:160px;height:auto;border:0;" />
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:32px;">
+          <p style="margin:0 0 8px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${BRAND.coralInk};">${escapeHtml(params.eyebrow)}</p>
+          <h1 style="margin:0 0 16px;font-size:22px;line-height:1.35;color:${BRAND.navy};font-weight:700;">${escapeHtml(params.heading)}</h1>
+          ${params.intro ? `<p style="margin:0 0 24px;font-size:15px;line-height:1.7;color:${BRAND.anthracite};">${escapeHtml(params.intro)}</p>` : ""}
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BRAND.lightpink};border-radius:14px;">
+            <tr>
+              <td style="padding:18px 20px;">${rowsHtml}</td>
+            </tr>
+          </table>
+          <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:28px;">
+            <tr>
+              <td style="background:${BRAND.coral};border-radius:28px;">
+                <a href="${params.cta.href}" style="display:inline-block;padding:14px 28px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeHtml(params.cta.label)}</a>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:20px 32px;border-top:1px solid ${BRAND.line};">
+          <p style="margin:0;font-size:12px;color:${BRAND.muted};">iSelectStore &middot; Hezeweg 74, 7335 BR Apeldoorn</p>
+        </td>
+      </tr>
+    </table>
+  </div>`;
+}
+
 /** Internal notification — tells the shop who just signed up for a stock alert and for what. Best-effort: never blocks or fails the subscription itself. */
 async function notifyShopOfNewSubscription(params: { email: string; productType: string; model: string; storage: string }): Promise<void> {
   const notifyTo = process.env.SHOP_NOTIFY_EMAIL || process.env.GOEDGEPLAATST_MANUFACTURER_EMAIL;
@@ -14,42 +91,17 @@ async function notifyShopOfNewSubscription(params: { email: string; productType:
     const provider = createEmailProvider();
     const modelLabel = [params.model, params.storage].filter(Boolean).join(" ");
 
-    const navy = "#1f3049";
-    const coralInk = "#ef6570";
-    const muted = "#6b7280";
-    const line = "#e7e9ec";
-    const soft = "#f7f7f7";
-    const escape = (v: string) =>
-      v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-
-    const html = `
-    <div style="background:${soft};padding:32px 16px;font-family:'Poppins',Arial,Helvetica,sans-serif;">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid ${line};">
-        <tr>
-          <td style="background:${navy};padding:20px 32px;">
-            <span style="color:#fff;font-size:16px;font-weight:700;letter-spacing:.02em;">iSelectStore</span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:32px;">
-            <p style="margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${coralInk};">Nieuwe voorraadmelding-aanmelding</p>
-            <h1 style="margin:0 0 20px;font-size:20px;line-height:1.35;color:${navy};">${escape(modelLabel)}</h1>
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${soft};border-radius:14px;border:1px solid ${line};">
-              <tr>
-                <td style="padding:16px 18px;">
-                  <p style="margin:0 0 8px;font-size:13px;color:${muted};">E-mail</p>
-                  <p style="margin:0 0 14px;font-size:15px;font-weight:600;color:${navy};">${escape(params.email)}</p>
-                  <p style="margin:0 0 8px;font-size:13px;color:${muted};">Producttype</p>
-                  <p style="margin:0 0 14px;font-size:15px;font-weight:600;color:${navy};">${escape(params.productType)}</p>
-                  <p style="margin:0 0 8px;font-size:13px;color:${muted};">Model</p>
-                  <p style="margin:0;font-size:15px;font-weight:600;color:${navy};">${escape(modelLabel)}</p>
-                </td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-      </table>
-    </div>`;
+    const html = brandedEmailHtml({
+      eyebrow: "Nieuwe voorraadmelding-aanmelding",
+      heading: modelLabel,
+      intro: null,
+      rows: [
+        ["E-mail", params.email],
+        ["Producttype", params.productType],
+        ["Model", modelLabel],
+      ],
+      cta: { label: "Open in Shopify-admin", href: `https://${process.env.SHOPIFY_STORE_DOMAIN || ""}/admin` },
+    });
 
     const text = [
       "iSelectStore — Nieuwe voorraadmelding-aanmelding",
@@ -79,43 +131,16 @@ async function sendCustomerConfirmation(params: { email: string; productType: st
     const provider = createEmailProvider();
     const modelLabel = [params.model, params.storage].filter(Boolean).join(" ");
 
-    const navy = "#1f3049";
-    const coralInk = "#ef6570";
-    const muted = "#6b7280";
-    const line = "#e7e9ec";
-    const soft = "#f7f7f7";
-    const escape = (v: string) =>
-      v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-
-    const html = `
-    <div style="background:${soft};padding:32px 16px;font-family:'Poppins',Arial,Helvetica,sans-serif;">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid ${line};">
-        <tr>
-          <td style="background:${navy};padding:20px 32px;">
-            <span style="color:#fff;font-size:16px;font-weight:700;letter-spacing:.02em;">iSelectStore</span>
-          </td>
-        </tr>
-        <tr>
-          <td style="padding:32px;">
-            <p style="margin:0 0 6px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${coralInk};">Je staat op de lijst</p>
-            <h1 style="margin:0 0 16px;font-size:20px;line-height:1.35;color:${navy};">${escape(modelLabel)}</h1>
-            <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:${muted};">
-              We laten je via dit e-mailadres weten zodra dit toestel weer op voorraad is.
-            </p>
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${soft};border-radius:14px;border:1px solid ${line};">
-              <tr>
-                <td style="padding:16px 18px;">
-                  <p style="margin:0 0 8px;font-size:13px;color:${muted};">Producttype</p>
-                  <p style="margin:0 0 14px;font-size:15px;font-weight:600;color:${navy};">${escape(params.productType)}</p>
-                  <p style="margin:0 0 8px;font-size:13px;color:${muted};">Model</p>
-                  <p style="margin:0;font-size:15px;font-weight:600;color:${navy};">${escape(modelLabel)}</p>
-                </td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-      </table>
-    </div>`;
+    const html = brandedEmailHtml({
+      eyebrow: "Je staat op de lijst",
+      heading: modelLabel,
+      intro: "We laten je via dit e-mailadres weten zodra dit toestel weer op voorraad is.",
+      rows: [
+        ["Producttype", params.productType],
+        ["Model", modelLabel],
+      ],
+      cta: { label: "Bekijk de webshop", href: "https://iselectstore.nl" },
+    });
 
     const text = [
       "iSelectStore — Je staat op de lijst",
