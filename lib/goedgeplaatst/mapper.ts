@@ -66,7 +66,17 @@ function resolveAttributes(
   const missingMandatory: string[] = [];
 
   for (const attr of categoryAttributes) {
-    if (!attr.writable) continue;
+    // `writable` does NOT mean "the API rejects this" — confirmed live by
+    // posting condition/storage/color (all writable:false for this category,
+    // for two different accounts) straight to POST /ads/: GoedGeplaatst
+    // accepted and echoed back all three unchanged. Skipping every
+    // writable:false attribute meant NO category attributes were ever sent
+    // for iPhone (categoryId 1737, where every attribute happens to be
+    // writable:false) — ads were created with title/price/images but
+    // completely blank Conditie/Opslagcapaciteit/Model/Kleur/etc. on the
+    // actual Marktplaats listing. `writable` most likely governs whether a
+    // human can hand-edit the field on marktplaats.nl after publish, not
+    // whether our feed/API submission can set it at creation.
 
     let value: string | number | null = null;
     let source: MappedAttributeStatus["source"] = "missing";
