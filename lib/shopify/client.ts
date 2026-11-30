@@ -97,20 +97,16 @@ function parseNextPageInfo(linkHeader: string | null): string | null {
 // routinely -- previously only ever handled ad hoc, per call site (see
 // app/api/shopify/dedupe-product-images/route.ts's own retry loop). Centralizing
 // the retry here means every caller gets it for free, watermarking included.
-// 5 attempts with up to ~5s of backoff EACH meant a single call could take
-// 20s+ to give up under sustained load, and a webhook handler makes several
-// of these calls in a row — easily pushing the whole handler well past
-// Shopify's own delivery timeout. Shopify then retries the webhook delivery
-// itself, adding yet more load on top of what was already overloaded —
-// confirmed live: a sustained 429 storm across 20+ products that never
-// settled, each logging the same catalog-condition sync failing roughly
-// every 20-30s indefinitely, well past when the dedupe run that first
-// triggered it had stopped. Failing fast here (short, capped retry) keeps
-// the webhook handler responsive enough that Shopify never needs to retry
-// the delivery in the first place.
-const RATE_LIMIT_MAX_ATTEMPTS = 2;
-const RATE_LIMIT_BASE_DELAY_MS = 300;
-const RATE_LIMIT_MAX_DELAY_MS = 500;
+// A later change shortened this to 2 attempts / 500ms on the theory that a
+// slow, heavily-retrying webhook handler was causing Shopify to redeliver
+// the same webhook and compound the load. That didn't hold up: the same
+// 429 volume continued after the change, meaning ordinary, previously
+// self-recovering throttling (absorbed silently by the old 5-attempt/5s
+// backoff) was now surfacing as visible failures instead, because 2
+// attempts capped at 500ms is far less slack. Reverted to the original,
+// more patient retry — slower to give up, but materially more resilient.
+const RATE_LIMIT_MAX_ATTEMPTS = 5;
+const RATE_LIMIT_BASE_DELAY_MS = 1000;
 
 async function shopifyFetchRaw(path: string, init?: RequestInit): Promise<{ data: any; nextPageInfo: string | null }> {
   const { domain, token, version } = await config();
@@ -126,10 +122,7 @@ async function shopifyFetchRaw(path: string, init?: RequestInit): Promise<{ data
     });
     if (res.status === 429 && attempt < RATE_LIMIT_MAX_ATTEMPTS - 1) {
       const retryAfterHeader = res.headers.get("retry-after");
-      const retryAfterMs = Math.min(
-        retryAfterHeader ? Math.ceil(parseFloat(retryAfterHeader) * 1000) : RATE_LIMIT_BASE_DELAY_MS * (attempt + 1),
-        RATE_LIMIT_MAX_DELAY_MS
-      );
+      const retryAfterMs = retryAfterHeader ? Math.ceil(parseFloat(retryAfterHeader) * 1000) : RATE_LIMIT_BASE_DELAY_MS * (attempt + 1);
       await res.text().catch(() => {});
       await new Promise((r) => setTimeout(r, retryAfterMs));
       continue;
