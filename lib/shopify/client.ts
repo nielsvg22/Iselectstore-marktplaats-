@@ -268,6 +268,16 @@ export async function setProductMetafields(productId: string, writes: MetafieldW
 
   for (const write of writes) {
     const current = byPair.get(`${write.namespace}.${write.key}`);
+    // A metafield write on a product also fires a fresh products/update
+    // webhook delivery from Shopify. autoSyncCatalogCondition (lib/catalog/
+    // autoSync.ts) runs on every such delivery and always wrote here
+    // unconditionally — write -> new webhook -> write -> new webhook,
+    // forever, for any product this ever ran on. Confirmed live: a sustained
+    // Shopify API 429 storm that a dedupe run touching 155 products kicked
+    // off and which never settled on its own, long after that run finished.
+    // Skipping a write that wouldn't change anything breaks the loop at its
+    // source — the delivery it would have caused never happens.
+    if (current?.id && String(current.value) === String(write.value)) continue;
     if (current?.id) {
       await shopifyFetch(`/products/${productId}/metafields/${current.id}.json`, {
         method: "PUT",
@@ -326,6 +336,10 @@ export async function setShopMetafield(namespace: string, key: string, value: st
 export async function setVariantMetafield(variantId: number, namespace: string, key: string, value: string, type = "single_line_text_field"): Promise<void> {
   const data = await shopifyFetch(`/variants/${variantId}/metafields.json?limit=250`);
   const existing = (data.metafields as ShopifyMetafield[]).find((m) => m.namespace === namespace && m.key === key);
+
+  // Same self-triggering-loop guard as setProductMetafields above — a
+  // variant metafield write also fires a products/update webhook delivery.
+  if (existing?.id && String(existing.value) === String(value)) return;
 
   if (existing?.id) {
     await shopifyFetch(`/variants/${variantId}/metafields/${existing.id}.json`, {
