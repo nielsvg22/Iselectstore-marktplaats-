@@ -86,7 +86,7 @@ export function generateMarktplaatsTitle(
     return customTitle.trim();
   }
 
-  const core = template.marktplaatsTitleFields
+  const fromTitleFields = template.marktplaatsTitleFields
     ? template.marktplaatsTitleFields
         .map((key) => {
           const value = data[key];
@@ -96,7 +96,17 @@ export function generateMarktplaatsTitle(
         .join(" ")
         .replace(/\s+/g, " ")
         .trim()
-    : shopifyTitle;
+    : "";
+  // GoedGeplaatst/Marktplaats reject an empty or too-short title outright
+  // ("missing field: externalAdId"'s sibling error, "title-too-short: field
+  // too short: title (min 5 characters)" — confirmed live). That happens
+  // whenever the structured mkt.* fields this core is built from were never
+  // filled in on a product (true for products migrated in bulk without
+  // going through this app's own editor), even though Shopify always has a
+  // real, non-empty catalog title. Falling back to shopifyTitle here (which
+  // orchestrator.ts itself falls back to product.title) means a concept ad
+  // can never be rejected for a blank title again.
+  const core = fromTitleFields.length > 0 ? fromTitleFields : shopifyTitle;
 
   const extras: string[] = [];
   for (const key of template.marktplaatsTitleExtraFields) {

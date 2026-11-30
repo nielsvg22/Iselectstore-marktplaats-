@@ -75,7 +75,13 @@ export async function buildProductPreview(shopifyProductId: string): Promise<Pro
     }
   }
 
-  const shopifyTitle = generateShopifyTitle(template, data);
+  // Falls back to Shopify's own catalog title when the structured mkt.*
+  // fields this is normally built from were never filled in (e.g. a product
+  // migrated in bulk, never touched in this app's own editor) — otherwise
+  // this, and the marktplaatsTitle derived from it, come out empty even
+  // though the product plainly has a real title, which GoedGeplaatst then
+  // rejects outright ("title-too-short").
+  const shopifyTitle = generateShopifyTitle(template, data) || product.title;
   const marktplaatsTitle = generateMarktplaatsTitle(template, data, shopifyTitle, overrides.customTitle);
   const marktplaatsDescription = generateMarktplaatsDescription(template, data, shopifyTitle, product.body_html, overrides.customDescription);
 
