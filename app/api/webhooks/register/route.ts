@@ -10,6 +10,7 @@ const WEBHOOKS = [
   { topic: "products/update", path: "/api/webhooks/products-update" },
   { topic: "products/create", path: "/api/webhooks/products-create" },
   { topic: "app/uninstalled", path: "/api/webhooks/app-uninstalled" },
+  { topic: "orders/fulfilled", path: "/api/webhooks/orders-fulfilled" },
 ];
 
 export async function POST(req: NextRequest) {
