@@ -33,6 +33,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <a href="/admin/quick-create">Nieuw product</a>
         <a href="/admin/goedgeplaatst">GoedGeplaatst</a>
         <a href="/admin/lifecycle">28-dagen cleanup</a>
+        <a href="/admin/content-engine">Content-kalender</a>
       </UiNavMenu>
       {children}
     </>
