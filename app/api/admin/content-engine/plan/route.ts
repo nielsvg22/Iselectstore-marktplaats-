@@ -26,5 +26,5 @@ export async function GET(req: NextRequest) {
      LIMIT $1`,
     [limit]
   );
-  return NextResponse.json({ ok: true, plan: rows });
+  return NextResponse.json({ ok: true, plan: rows, shopDomain: process.env.SHOPIFY_STORE_DOMAIN || null });
 }
