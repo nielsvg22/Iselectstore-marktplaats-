@@ -46,7 +46,11 @@ export async function createConceptArticle(contentPlanId: number): Promise<{ sho
   let coverImage: Buffer | undefined;
   try {
     const matched = await findMatchingProductImage(draft.plan_title, draft.tags || "");
-    coverImage = await generateCoverImage(matched?.imageUrl || null, draft.plan_title);
+    const category = (draft.tags || "")
+      .split(",")
+      .map((t) => t.trim())
+      .find((t) => t && t.toLowerCase() !== "kennisbank");
+    coverImage = await generateCoverImage(matched?.imageUrl || null, draft.plan_title, category || null);
   } catch (err) {
     await logSync({ action: "content_cover_image_failed", message: `plan=${contentPlanId} error=${err instanceof Error ? err.message : String(err)}` }).catch(
       () => {}
