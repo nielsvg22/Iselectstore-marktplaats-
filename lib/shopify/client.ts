@@ -450,6 +450,86 @@ export async function updatePage(
   return data.page as ShopifyPage;
 }
 
+// --- Blog articles (content engine / GEO blog) ---
+
+export interface ShopifyBlog {
+  id: number;
+  title: string;
+  handle: string;
+}
+
+export interface ShopifyArticle {
+  id: number;
+  blog_id: number;
+  title: string;
+  handle: string;
+  author: string;
+  body_html: string;
+  summary_html: string | null;
+  tags: string;
+  published: boolean;
+  published_at: string | null;
+}
+
+/** Finds the shop's blog by handle (e.g. "kennisbank"), or the first blog if handle is omitted. */
+export async function getOrCreateBlog(handle: string, title: string): Promise<ShopifyBlog> {
+  const data = await shopifyFetch(`/blogs.json`);
+  const existing = (data.blogs as ShopifyBlog[]).find((b) => b.handle === handle);
+  if (existing) return existing;
+  const created = await shopifyFetch(`/blogs.json`, {
+    method: "POST",
+    body: JSON.stringify({ blog: { title, handle } }),
+  });
+  return created.blog as ShopifyBlog;
+}
+
+/**
+ * Creates a blog article. ALWAYS `published: false` unless the caller
+ * explicitly passes `published: true` — the content engine's own
+ * safety gate (content_engine_settings.automation_enabled) decides that,
+ * never this client function on its own.
+ */
+export async function createBlogArticle(
+  blogId: number,
+  fields: {
+    title: string;
+    handle?: string;
+    bodyHtml: string;
+    summaryHtml?: string;
+    author?: string;
+    tags?: string;
+    seoTitle?: string;
+    seoDescription?: string;
+    published?: boolean;
+  }
+): Promise<ShopifyArticle> {
+  const data = await shopifyFetch(`/blogs/${blogId}/articles.json`, {
+    method: "POST",
+    body: JSON.stringify({
+      article: {
+        title: fields.title,
+        handle: fields.handle,
+        body_html: fields.bodyHtml,
+        summary_html: fields.summaryHtml ?? null,
+        author: fields.author ?? "Redactie ISelectStore",
+        tags: fields.tags ?? "",
+        published: fields.published === true,
+        metafields_global_title_tag: fields.seoTitle,
+        metafields_global_description_tag: fields.seoDescription,
+      },
+    }),
+  });
+  return data.article as ShopifyArticle;
+}
+
+export async function publishBlogArticle(blogId: number, articleId: number): Promise<ShopifyArticle> {
+  const data = await shopifyFetch(`/blogs/${blogId}/articles/${articleId}.json`, {
+    method: "PUT",
+    body: JSON.stringify({ article: { id: articleId, published: true } }),
+  });
+  return data.article as ShopifyArticle;
+}
+
 export interface ShopifyTheme {
   id: number;
   name: string;
