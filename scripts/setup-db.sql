@@ -303,3 +303,91 @@ CREATE TABLE IF NOT EXISTS tiktok_post (
   mock BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- =============================================================================
+-- Content engine (GEO blog automation, lib/contentEngine/) — the 365-day
+-- content calendar, AI-generated drafts, their media and publish jobs.
+-- Mirrors the "GEO Engine" spec (ContentPlan/ArticleDraft/MediaAsset/
+-- PublishJob/Settings/AuditEvent). Status always starts "planned" ->
+-- "drafted" -> "review"; nothing reaches "published" without an explicit
+-- admin approval recorded in content_engine_settings (automation_enabled).
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS content_plan (
+  id SERIAL PRIMARY KEY,
+  plan_date DATE NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  briefing TEXT NOT NULL,
+  image_instruction TEXT,
+  category VARCHAR(50),
+  status VARCHAR(20) NOT NULL DEFAULT 'planned',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS article_draft (
+  id SERIAL PRIMARY KEY,
+  content_plan_id INTEGER NOT NULL REFERENCES content_plan(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL DEFAULT 1,
+  handle VARCHAR(255),
+  seo_title VARCHAR(255),
+  meta_description TEXT,
+  html_content TEXT,
+  summary TEXT,
+  faq JSONB,
+  sources JSONB,
+  social_text TEXT,
+  tags TEXT,
+  ai_provider VARCHAR(50),
+  ai_cost_estimate NUMERIC(10,4),
+  quality_report JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS media_asset (
+  id SERIAL PRIMARY KEY,
+  content_plan_id INTEGER REFERENCES content_plan(id) ON DELETE CASCADE,
+  source VARCHAR(30) NOT NULL,
+  shopify_image_url TEXT,
+  cover_url TEXT,
+  alt_text TEXT,
+  rights_note TEXT,
+  hash VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS publish_job (
+  id SERIAL PRIMARY KEY,
+  content_plan_id INTEGER NOT NULL REFERENCES content_plan(id) ON DELETE CASCADE,
+  article_draft_id INTEGER REFERENCES article_draft(id),
+  scheduled_for TIMESTAMPTZ,
+  lock_key VARCHAR(100) UNIQUE,
+  attempt INTEGER NOT NULL DEFAULT 0,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  error TEXT,
+  shopify_article_id VARCHAR(64),
+  shopify_blog_id VARCHAR(64),
+  published_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS content_engine_settings (
+  key VARCHAR(100) PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS content_audit_event (
+  id SERIAL PRIMARY KEY,
+  content_plan_id INTEGER REFERENCES content_plan(id) ON DELETE SET NULL,
+  actor VARCHAR(100) NOT NULL,
+  action VARCHAR(100) NOT NULL,
+  message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Automation starts OFF: a human (Twan or the beheer-admin) must explicitly
+-- flip this to 'true' before the scheduler is ever allowed to call Shopify's
+-- publish endpoint. Everything before that stays in draft/review.
+INSERT INTO content_engine_settings (key, value) VALUES ('automation_enabled', 'false')
+  ON CONFLICT (key) DO NOTHING;
