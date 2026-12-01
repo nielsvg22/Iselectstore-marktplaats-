@@ -535,6 +535,15 @@ export async function publishBlogArticle(blogId: number, articleId: number): Pro
   return data.article as ShopifyArticle;
 }
 
+/** Replaces an existing article's cover image (e.g. after a cover-design change). Never touches published state. */
+export async function updateArticleImage(blogId: number, articleId: number, imageBuffer: Buffer, filename: string): Promise<ShopifyArticle> {
+  const data = await shopifyFetch(`/blogs/${blogId}/articles/${articleId}.json`, {
+    method: "PUT",
+    body: JSON.stringify({ article: { id: articleId, image: { attachment: imageBuffer.toString("base64"), filename } } }),
+  });
+  return data.article as ShopifyArticle;
+}
+
 export interface ShopifyTheme {
   id: number;
   name: string;
