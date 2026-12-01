@@ -501,6 +501,8 @@ export async function createBlogArticle(
     seoTitle?: string;
     seoDescription?: string;
     published?: boolean;
+    /** Branded cover image, as a PNG buffer — composited by lib/contentEngine/coverImage.ts, never a raw/unbranded upload. */
+    coverImage?: Buffer;
   }
 ): Promise<ShopifyArticle> {
   const data = await shopifyFetch(`/blogs/${blogId}/articles.json`, {
@@ -513,6 +515,9 @@ export async function createBlogArticle(
         summary_html: fields.summaryHtml ?? null,
         author: fields.author ?? "Redactie ISelectStore",
         tags: fields.tags ?? "",
+        ...(fields.coverImage
+          ? { image: { attachment: fields.coverImage.toString("base64"), filename: `${fields.handle || "cover"}.png` } }
+          : {}),
         published: fields.published === true,
         metafields_global_title_tag: fields.seoTitle,
         metafields_global_description_tag: fields.seoDescription,

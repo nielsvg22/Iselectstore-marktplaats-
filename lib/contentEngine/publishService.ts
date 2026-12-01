@@ -7,6 +7,8 @@
 import { getOrCreateBlog, createBlogArticle, publishBlogArticle } from "../shopify/client";
 import { query } from "../db";
 import { logSync } from "../logging";
+import { findMatchingProductImage } from "./imagePicker";
+import { generateCoverImage } from "./coverImage";
 
 const BLOG_HANDLE = "kennisbank";
 const BLOG_TITLE = "Kennisbank";
@@ -37,6 +39,20 @@ export async function createConceptArticle(contentPlanId: number): Promise<{ sho
   if (!draft) throw new Error(`Geen artikelconcept gevonden voor content_plan_id ${contentPlanId}.`);
 
   const blog = await getOrCreateBlog(BLOG_HANDLE, BLOG_TITLE);
+
+  // Real Shopify product photo if one matches the topic, else the approved
+  // branded template — never a stock/royalty-free photo (see imagePicker.ts
+  // and coverImage.ts).
+  let coverImage: Buffer | undefined;
+  try {
+    const matched = await findMatchingProductImage(draft.plan_title, draft.tags || "");
+    coverImage = await generateCoverImage(matched?.imageUrl || null, draft.plan_title);
+  } catch (err) {
+    await logSync({ action: "content_cover_image_failed", message: `plan=${contentPlanId} error=${err instanceof Error ? err.message : String(err)}` }).catch(
+      () => {}
+    );
+  }
+
   const article = await createBlogArticle(blog.id, {
     title: draft.plan_title,
     handle: draft.handle || undefined,
@@ -46,6 +62,7 @@ export async function createConceptArticle(contentPlanId: number): Promise<{ sho
     seoTitle: draft.seo_title || undefined,
     seoDescription: draft.meta_description || undefined,
     published: false,
+    coverImage,
   });
 
   await query(
