@@ -7,7 +7,6 @@
 import { getOrCreateBlog, createBlogArticle, publishBlogArticle } from "../shopify/client";
 import { query } from "../db";
 import { logSync } from "../logging";
-import { findMatchingProductImage } from "./imagePicker";
 import { generateCoverImage } from "./coverImage";
 
 const BLOG_HANDLE = "kennisbank";
@@ -40,17 +39,15 @@ export async function createConceptArticle(contentPlanId: number): Promise<{ sho
 
   const blog = await getOrCreateBlog(BLOG_HANDLE, BLOG_TITLE);
 
-  // Real Shopify product photo if one matches the topic, else the approved
-  // branded template — never a stock/royalty-free photo (see imagePicker.ts
-  // and coverImage.ts).
+  // Branded cover template only — no product photo blended in as texture
+  // (that leaked the old logo baked into some product photos through).
   let coverImage: Buffer | undefined;
   try {
-    const matched = await findMatchingProductImage(draft.plan_title, draft.tags || "");
     const category = (draft.tags || "")
       .split(",")
       .map((t) => t.trim())
       .find((t) => t && t.toLowerCase() !== "kennisbank");
-    coverImage = await generateCoverImage(matched?.imageUrl || null, draft.plan_title, category || null);
+    coverImage = await generateCoverImage(draft.plan_title, category || null);
   } catch (err) {
     await logSync({ action: "content_cover_image_failed", message: `plan=${contentPlanId} error=${err instanceof Error ? err.message : String(err)}` }).catch(
       () => {}

@@ -3,9 +3,9 @@
 // a clean, centered, typographic card — logo mark, thin divider, an uppercase
 // category eyebrow, and a bold large title on a soft brand-tinted gradient.
 // This same image is used both on the blog listing cards and as the article
-// hero, so the two feel consistent. When a real Shopify product photo is
-// available it's blended in very faintly as texture — never a prominent or
-// stock/royalty-free photo. Uses @napi-rs/canvas, same approach as
+// hero, so the two feel consistent. No product photo is blended in — some
+// product photos carry the old logo baked into them, which bled through as
+// background texture. Uses @napi-rs/canvas, same approach as
 // lib/watermark/overlay.ts and lib/soldImage/overlay.ts.
 import fs from "fs";
 import path from "path";
@@ -58,31 +58,12 @@ function fitTitle(ctx: import("@napi-rs/canvas").SKRSContext2D, title: string, m
   return { size, lines: lines.slice(0, maxLines) };
 }
 
-async function drawFaintPhotoTexture(ctx: import("@napi-rs/canvas").SKRSContext2D, productImageUrl: string) {
-  try {
-    const res = await fetch(productImageUrl);
-    if (!res.ok) return;
-    const buf = Buffer.from(await res.arrayBuffer());
-    const img = await loadImage(buf);
-    const scale = Math.max(WIDTH / img.width, HEIGHT / img.height);
-    const drawW = img.width * scale;
-    const drawH = img.height * scale;
-    ctx.save();
-    ctx.globalAlpha = 0.07;
-    ctx.drawImage(img, (WIDTH - drawW) / 2, (HEIGHT - drawH) / 2, drawW, drawH);
-    ctx.restore();
-  } catch {
-    // Purely decorative — never fail cover generation over it.
-  }
-}
-
 /**
  * Builds a branded cover image for one article.
- * @param productImageUrl A real Shopify product image URL for a very subtle background texture, or null.
  * @param title The article title.
  * @param category A short uppercase label (e.g. the article's primary tag), or null to omit it.
  */
-export async function generateCoverImage(productImageUrl: string | null, title: string, category?: string | null): Promise<Buffer> {
+export async function generateCoverImage(title: string, category?: string | null): Promise<Buffer> {
   ensureFontRegistered();
 
   const canvas = createCanvas(WIDTH, HEIGHT);
@@ -97,10 +78,6 @@ export async function generateCoverImage(productImageUrl: string | null, title: 
   gradient.addColorStop(1, "#ffe9ec");
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-  if (productImageUrl) {
-    await drawFaintPhotoTexture(ctx, productImageUrl);
-  }
 
   const centerX = WIDTH / 2;
 

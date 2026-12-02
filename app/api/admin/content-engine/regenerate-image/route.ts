@@ -5,7 +5,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminPassword } from "@/lib/adminAuth";
 import { query } from "@/lib/db";
-import { findMatchingProductImage } from "@/lib/contentEngine/imagePicker";
 import { generateCoverImage } from "@/lib/contentEngine/coverImage";
 import { updateArticleImage } from "@/lib/shopify/client";
 
@@ -47,12 +46,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const matched = await findMatchingProductImage(job.plan_title, job.tags || "");
     const category = (job.tags || "")
       .split(",")
       .map((t) => t.trim())
       .find((t) => t && t.toLowerCase() !== "kennisbank");
-    const coverImage = await generateCoverImage(matched?.imageUrl || null, job.plan_title, category || null);
+    const coverImage = await generateCoverImage(job.plan_title, category || null);
 
     await updateArticleImage(Number(job.shopify_blog_id), Number(job.shopify_article_id), coverImage, "cover.png");
     return NextResponse.json({ ok: true });
