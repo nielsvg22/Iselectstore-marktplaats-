@@ -1,6 +1,7 @@
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
-import { createConceptAd } from "./service";
+import { createConceptAd, publishAdToMarktplaats } from "./service";
+import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
 
 /**
@@ -30,6 +31,18 @@ import { logGoedgeplaatstSync } from "./logging";
  * already-synced product — otherwise a product's GoedGeplaatst ad would
  * keep showing its pre-watermark photos forever, since nothing else ever
  * re-visits an already-linked product's images.
+ *
+ * AUTO-PUBLISH (opt-in, per owner decision): right after the concept is
+ * created/updated, this also calls publishAdToMarktplaats — but only when
+ * GOEDGEPLAATST_ALLOW_PUBLISH=true. With that flag off (the default), this
+ * is a pure no-op and behaviour is unchanged (concept-only, exactly as
+ * before). Flipping the flag on is what turns this into "straight to
+ * Marktplaats, no concept step" without any further code change. Re-calling
+ * publish for an already-published ad (e.g. a retried webhook, or a force
+ * image resync on an older ad) is expected to be safe/idempotent on
+ * GoedGeplaatst's side, same assumption the manual publish button already
+ * relies on; a publish failure here is logged and swallowed, same as every
+ * other step in this best-effort sync — it never breaks the webhook.
  */
 export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: { forceImageResync?: boolean }): Promise<void> {
   try {
@@ -64,6 +77,30 @@ export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string,
       result: "ok",
       message: result.reused ? "Al gekoppeld — bestaand concept hergebruikt." : `Concept automatisch aangemaakt${result.mock ? " (mock)" : ""}.`,
     });
+
+    if (getGoedgeplaatstConfig().allowPublish) {
+      try {
+        await publishAdToMarktplaats(result.adId);
+        await logGoedgeplaatstSync({
+          linkKey,
+          shopifyProductId,
+          goedgeplaatstAdId: result.adId,
+          action: "auto_publish_ad",
+          result: "ok",
+          message: `Automatisch gepubliceerd naar Marktplaats${result.mock ? " (mock)" : ""}.`,
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await logGoedgeplaatstSync({
+          linkKey,
+          shopifyProductId,
+          goedgeplaatstAdId: result.adId,
+          action: "auto_publish_ad",
+          result: "error",
+          message,
+        }).catch(() => {});
+      }
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await logGoedgeplaatstSync({
