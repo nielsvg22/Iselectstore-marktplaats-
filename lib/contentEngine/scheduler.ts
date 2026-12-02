@@ -21,6 +21,7 @@ interface DuePlanRow {
   id: number;
   plan_date: string;
   title: string;
+  status: "planned" | "review";
 }
 
 async function acquireLock(): Promise<boolean> {
@@ -63,9 +64,15 @@ export async function runDailyContentEngine(): Promise<SchedulerRunResult> {
   const result: SchedulerRunResult = { automationEnabled, processed: [], errors: [] };
 
   try {
+    // 'review' rows are catch-up cases: a concept was created on Shopify
+    // (createConceptArticle already ran) but the article never went live —
+    // e.g. it was generated just before automation_enabled was flipped on.
+    // Pick those up too so nothing is stuck in concept forever once
+    // automation is on; a 'planned' row still goes through the full
+    // generate -> concept -> publish pipeline.
     const due = await query<DuePlanRow>(
-      `SELECT id, plan_date, title FROM content_plan
-       WHERE status = 'planned' AND plan_date <= (now() AT TIME ZONE 'Europe/Amsterdam')::date
+      `SELECT id, plan_date, title, status FROM content_plan
+       WHERE status IN ('planned', 'review') AND plan_date <= (now() AT TIME ZONE 'Europe/Amsterdam')::date
        ORDER BY plan_date ASC
        LIMIT $1`,
       [MAX_ARTICLES_PER_RUN]
@@ -73,12 +80,15 @@ export async function runDailyContentEngine(): Promise<SchedulerRunResult> {
 
     for (const plan of due) {
       try {
-        await generateArticleDraft(plan.id);
-        await createConceptArticle(plan.id);
-        if (automationEnabled) {
+        if (plan.status === "planned") {
+          await generateArticleDraft(plan.id);
+          await createConceptArticle(plan.id);
+        }
+        const published = automationEnabled && (plan.status === "planned" || plan.status === "review");
+        if (published) {
           await publishApprovedArticle(plan.id);
         }
-        result.processed.push({ contentPlanId: plan.id, title: plan.title, published: automationEnabled });
+        result.processed.push({ contentPlanId: plan.id, title: plan.title, published });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         result.errors.push({ contentPlanId: plan.id, title: plan.title, message });
