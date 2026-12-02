@@ -69,47 +69,52 @@ export function generateMarktplaatsDescription(
  * onderaan ELKE Marktplaats-advertentie wil — nooit op de Shopify
  * productpagina zelf. Letterlijke tekst, alleen "iPhone" vervangen door het
  * echte producttype (geldt net zo goed voor een MacBook/iPad-advertentie).
- * `**tekst**` blijft letterlijk zo staan: bevestigd door Twan dat Marktplaats
- * dit als vetgedrukt weergeeft.
+ *
+ * Vetgedrukt als `<b>tekst</b>` (HTML), niet Markdown `**tekst**` — een
+ * live testpost (2026-12-02, ad 9951972) bevestigde dat GoedGeplaatst de
+ * `**`-tekens stilletjes weghaalt; de omschrijvingseditor zelf heeft een
+ * echte B/I/U/Lijst-toolbar, dus HTML is de daadwerkelijk ondersteunde
+ * opmaak. Dezelfde test liet ook zien dat een emoji (🔎) corrupt aankomt
+ * (letterlijk "🔎" in de omschrijving) — daarom geen emoji hier.
  */
 function standardMarktplaatsFooter(productType: string): string {
   return [
-    "**Vaste prijs!** Lager bieden heeft geen zin.",
+    "<b>Vaste prijs!</b> Lager bieden heeft geen zin.",
     "",
     "Over dit product:",
-    "🔎Gedetailleerde productbeschrijving:",
+    "Gedetailleerde productbeschrijving:",
     "",
     `• Origineel premium pre-owned ${productType}: niet refurbished en geen onderdelen vervangen`,
     "• 100% batterijcapaciteit! (slechts 110x opgeladen)",
     "• Licht gebruikte staat, enkel krasje op het cameraglas (beïnvloedt niet de camerakwaliteit), enkele minimale krasjes op het scherm, nauwelijks te zien als het scherm aan staat en sporen rond de behuizing een enkele schram (zie uitgebreide fotoreportage)",
     "• Incl. 12 maanden garantie, doos en oplaadkabel",
     "",
-    "**Productspecificaties**",
+    "<b>Productspecificaties</b>",
     "Zie voor uitgebreide specificaties de Apple-website onder iPhone, iPad of Apple Watch vergelijken of neem contact met ons op.",
     "",
-    "**Eerst bekijken alvorens te kopen?**",
-    "**Bekijk** het product op afspraak **in Apeldoorn** of **bestel** eenvoudig **via** onze **webshop** (betaling via creditcard ook mogelijk). Wij garanderen betrouwbare en kwalitatief hoogwaardige Apple-producten.",
+    "<b>Eerst bekijken alvorens te kopen?</b>",
+    "<b>Bekijk</b> het product op afspraak <b>in Apeldoorn</b> of <b>bestel</b> eenvoudig <b>via</b> onze <b>webshop</b> (betaling via creditcard ook mogelijk). Wij garanderen betrouwbare en kwalitatief hoogwaardige Apple-producten.",
     "",
-    "**0% BTW**",
+    "<b>0% BTW</b>",
     "Bij aankoop is een margefactuur mogelijk (let op: BTW niet aftrekbaar voor ondernemers).",
     "",
-    "**Levertijd**",
+    "<b>Levertijd</b>",
     "1-2 werkdagen (meestal voor 18:30 besteld is morgen in huis) mits PostNL de afspraken nakomt.",
     "",
-    "**Prijs**",
-    "Let op: **vaste** en zeer scherpe **prijs**. Nieuwe/refurbished toestellen bij andere refurbished bedrijven zijn duurder, bevatten vaak geen originele vervangen onderdelen en hebben mogelijk een slechtere batterijconditie, wat resulteert in mindere kwaliteit en onbetrouwbaarheid. Ook ziet u niet het exacte toestel dat u koopt.",
+    "<b>Prijs</b>",
+    "Let op: <b>vaste</b> en zeer scherpe <b>prijs</b>. Nieuwe/refurbished toestellen bij andere refurbished bedrijven zijn duurder, bevatten vaak geen originele vervangen onderdelen en hebben mogelijk een slechtere batterijconditie, wat resulteert in mindere kwaliteit en onbetrouwbaarheid. Ook ziet u niet het exacte toestel dat u koopt.",
     "Bij iSelectStore krijgt u altijd originele Apple-producten van de hoogste kwaliteit met veelal hogere batterijcondities.",
     "",
     "Waarom kiezen voor iSelectStore?",
     "",
-    "• **Gedetailleerde productfoto's** Bekijk precies wat je koopt, inclusief eventuele gebruikssporen.",
-    "• **Alleen originele onderdelen** Is er een onderdeel vervangen dan laten we zien welk onderdeel dit is en garanderen we dat het altijd vervangen is voor een origineel Apple onderdeel.",
-    "• **Beste prijs, altijd kwaliteit** Vergelijk gerust: je krijgt bij ons kwaliteit voor een scherpe prijs.",
-    "• **Exacte batterijconditie** Bekijk per toestel de batterijconditie en het aantal laadcycli.",
-    "• **6–12 maanden garantie** Met persoonlijke service, vaak ook buiten kantoortijden.",
-    "• **Inruil mogelijk** Ruil je oude toestel eenvoudig in.",
-    "• **5-sterren gewaardeerd** op basis van meer dan 1000 reviews (zie Google, Marktplaats en webwinkelkeur)",
-    "• **5 jaar ervaring** op het gebied van tweedehands Apple producten",
+    "• <b>Gedetailleerde productfoto's</b> Bekijk precies wat je koopt, inclusief eventuele gebruikssporen.",
+    "• <b>Alleen originele onderdelen</b> Is er een onderdeel vervangen dan laten we zien welk onderdeel dit is en garanderen we dat het altijd vervangen is voor een origineel Apple onderdeel.",
+    "• <b>Beste prijs, altijd kwaliteit</b> Vergelijk gerust: je krijgt bij ons kwaliteit voor een scherpe prijs.",
+    "• <b>Exacte batterijconditie</b> Bekijk per toestel de batterijconditie en het aantal laadcycli.",
+    "• <b>6–12 maanden garantie</b> Met persoonlijke service, vaak ook buiten kantoortijden.",
+    "• <b>Inruil mogelijk</b> Ruil je oude toestel eenvoudig in.",
+    "• <b>5-sterren gewaardeerd</b> op basis van meer dan 1000 reviews (zie Google, Marktplaats en webwinkelkeur)",
+    "• <b>5 jaar ervaring</b> op het gebied van tweedehands Apple producten",
     "",
     "Heeft u vragen?",
     "",
