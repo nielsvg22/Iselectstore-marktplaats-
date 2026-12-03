@@ -13,7 +13,7 @@ import {
   type BestellingenKlant,
 } from "../../helpers";
 import PrintKnop from "../../PrintKnop";
-import { kaart, knoopPrimair, chip, formatEuro, formatDatum, coral, line, muted, navy } from "../../../stijl";
+import { kaart, knoopPrimair, knoopGhost, chip, formatEuro, formatDatum, coral, line, muted, navy } from "../../../stijl";
 
 export const dynamic = "force-dynamic";
 
@@ -152,6 +152,20 @@ export default async function BestellingDetail({ params }: { params: { id: strin
           {b.statusPageUrl && (
             <a href={b.statusPageUrl} target="_blank" rel="noreferrer" style={{ ...knoopPrimair }}>
               Volg je bestelling ↗
+            </a>
+          )}
+          {!annulering && (
+            <a
+              href={`${process.env.SHOPIFY_STOREFRONT_URL || ""}/pages/herroepen?${new URLSearchParams({
+                bestelnummer: b.name,
+                ...(b.email ? { email: b.email } : {}),
+                ...(b.shippingAddress?.firstName || b.shippingAddress?.lastName
+                  ? { naam: [b.shippingAddress?.firstName, b.shippingAddress?.lastName].filter(Boolean).join(" ") }
+                  : {}),
+              }).toString()}`}
+              style={{ ...knoopGhost }}
+            >
+              Bestelling herroepen
             </a>
           )}
         </div>
