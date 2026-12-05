@@ -1,0 +1,13 @@
+{
+  "name": "iselectstore-print-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Poll-gebaseerd print-agentje voor Twans Windows-laptop: haalt printopdrachten op bij de backend, opent de PDF en het printmenu.",
+  "main": "agent.js",
+  "scripts": {
+    "start": "node agent.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

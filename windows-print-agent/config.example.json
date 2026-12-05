@@ -1,0 +1,6 @@
+{
+  "backendUrl": "https://iselectstore-marktplaats.jouw-domein.nl",
+  "agentToken": "VUL_HIER_HETZELFDE_TOKEN_IN_ALS_PRINT_AGENT_TOKEN_OP_DE_SERVER",
+  "pollIntervalMs": 4000,
+  "printDialogDelayMs": 2500
+}
