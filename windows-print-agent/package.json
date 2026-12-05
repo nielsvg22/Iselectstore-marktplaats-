@@ -1,11 +1,41 @@
 {
   "name": "iselectstore-print-agent",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Poll-gebaseerd print-agentje voor Twans Windows-laptop: haalt printopdrachten op bij de backend, opent de PDF en het printmenu.",
-  "main": "agent.js",
+  "description": "iSelectStore printprogramma: haalt printopdrachten op bij de backend en opent de factuur/label-PDF met het printmenu klaar.",
+  "main": "main.js",
   "scripts": {
-    "start": "node agent.js"
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "build": {
+    "appId": "nl.iselectstore.printagent",
+    "productName": "iSelectStore Printprogramma",
+    "icon": "assets/icon.ico",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "config.json"
+    ],
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "iSelectStore Printprogramma"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
   },
   "engines": {
     "node": ">=18"

@@ -1,91 +1,84 @@
-# iSelectStore print-agent (Windows)
+# iSelectStore Printprogramma (Windows)
 
-Draait op Twans Windows-laptop. Vraagt elke paar seconden aan de backend of
-er een nieuwe printopdracht klaarstaat. Zo ja: haalt de gebundelde PDF
-(factuur + verzendlabel, elk een eigen pagina) op, opent 'm in de standaard
-PDF-viewer, en opent daarna het printmenu (Ctrl+P) — **zonder zelf op
-"Printen" te klikken**. Dat laatste klikje blijft bewust een mens.
+Een echt vensterprogramma (geen terminal) in de iSelectStore-huisstijl. Draait
+op Twans Windows-laptop, haalt automatisch printopdrachten op bij de backend,
+en opent de gebundelde PDF (factuur + verzendlabel) met het printmenu alvast
+open — zonder zelf op "Afdrukken" te klikken.
 
-## Eenmalige installatie
+**Verbetering t.o.v. de eerste testversie:** in plaats van het bestand met de
+standaard PDF-viewer te openen en een toetsaanslag (Ctrl+P) te simuleren,
+gebruikt deze versie Electrons eigen PDF-weergave en opent het **native**
+Windows-printmenu rechtstreeks. Dat is betrouwbaarder: het hangt niet meer af
+van welk venster toevallig actief is op het moment zelf.
 
-1. Installeer [Node.js](https://nodejs.org) (LTS-versie) op de laptop.
-2. Kopieer deze hele map (`windows-print-agent/`) naar bijvoorbeeld
-   `C:\iSelectStore\print-agent\`.
-3. Kopieer `config.example.json` naar `config.json` en vul in:
-   - `backendUrl`: het echte adres van de backend (vraag dit na als je het
-     niet hebt — het is dezelfde server als het beheerpaneel).
-   - `agentToken`: het geheime token dat erbij hoort (apart van je
-     admin-wachtwoord — ook navragen/opvragen).
-4. Open een terminal (cmd of PowerShell) in die map en voer eenmalig uit:
+## Bouwen tot een .exe (eenmalig, op een Windows-machine)
+
+> Dit hoeft maar één keer, door wie dan ook met Node.js — het resultaat is
+> daarna een gewone installer die Twan zelf kan draaien.
+
+1. Zorg dat [Node.js](https://nodejs.org) (LTS) geïnstalleerd is.
+2. Open een terminal in deze map (`windows-print-agent/`) en voer uit:
    ```
    npm install
+   npm run dist
    ```
-   (dit installeert niets extra — er zijn geen dependencies — maar
-   controleert of alles klopt)
+3. Na een paar minuten staat in de map `dist/` een bestand als
+   `iSelectStore Printprogramma Setup 1.0.0.exe` — dat is de installer.
 
-## Testen (handmatig starten)
+## Installeren (Twan, op zijn eigen laptop)
 
+1. Dubbelklik de `.exe` uit `dist/`.
+2. Het programma installeert zichzelf (geen vragen, "one-click") en start
+   meteen op.
+3. Er verschijnt een venster met het iSelectStore-logo, een status
+   ("Verbonden — wachten op bestellingen") en een lege lijst met recente
+   bestellingen.
+4. Vink onderin **"Automatisch starten bij opstarten Windows"** aan zodat het
+   programma vanzelf meedraait na een herstart — hoeft maar één keer.
+5. Het venster sluiten ("X") verbergt het programma naar het systemvak
+   (rechtsonder, bij de klok) — het blijft op de achtergrond actief. Via
+   rechtsklik op het systemvak-icoontje kun je het weer openen of echt
+   afsluiten.
+
+## Configuratie
+
+`config.json` zit al klaar met de juiste backend-URL en het geheime token.
+Alleen aanpassen als de backend-URL ooit wijzigt:
+
+```json
+{
+  "backendUrl": "https://...",
+  "agentToken": "...",
+  "pollIntervalMs": 4000,
+  "printDialogDelayMs": 1200
+}
 ```
-node agent.js
-```
-
-Laat dit venster openstaan. Zodra iemand op "Stuur testorder" klikt in het
-beheerpaneel (`/admin/print-test`), verschijnt binnen enkele seconden een
-PDF-venster met het printmenu erbovenop.
-
-Stoppen: sluit het terminalvenster, of druk op `Ctrl+C`.
-
-## Automatisch starten bij het opstarten van Windows
-
-Zodat dit niet elke keer handmatig gestart hoeft te worden:
-
-1. Open **Taakplanner** (Task Scheduler) via het Startmenu.
-2. Kies **Taak maken...** (niet "Standaardtaak maken", die mist opties).
-3. Tabblad **Algemeen**: naam "iSelectStore print-agent", vink
-   "Uitvoeren ongeacht aan-/afmelding van gebruiker" NIET aan (dan werkt
-   `start`/print-dialoog niet goed — het moet draaien binnen een ingelogde
-   sessie zodat er een zichtbaar scherm is).
-4. Tabblad **Triggers**: Nieuw → "Bij aanmelden".
-5. Tabblad **Acties**: Nieuw →
-   - Programma/script: `node.exe` (of het volledige pad, bijv.
-     `C:\Program Files\nodejs\node.exe`)
-   - Argumenten: `agent.js`
-   - Starten in: `C:\iSelectStore\print-agent` (de map waar je alles
-     naartoe hebt gekopieerd)
-6. Opslaan.
-
-Vanaf nu start de agent automatisch zodra Twan inlogt op Windows.
 
 ## Hoe het werkt (kort)
 
 ```
 [Admin-knop "Stuur testorder"]
         ↓  (later: Shopify orders/paid-webhook)
-   backend maakt print_job aan in database (status: pending)
+   backend maakt print_job aan (status: pending)
         ↓
-   agent.js pollt elke ~4s: "is er iets?"
+   programma pollt elke ~4s: "is er iets?"
         ↓  ja
-   agent.js haalt PDF op, slaat op in %TEMP%
+   PDF wordt opgehaald en geladen in Electrons eigen PDF-weergave
         ↓
-   opent PDF met standaard viewer (start-commando)
+   native Windows-printmenu opent automatisch (NIET automatisch printen)
         ↓
-   wacht ~2,5s, stuurt Ctrl+P (opent printmenu, print NIET automatisch)
+   backend krijgt bericht: status wordt 'opened'
         ↓
-   meldt bij backend: status wordt 'opened'
+   venster toont de bestelling in "Recente bestellingen"
 ```
 
 ## Bekende beperkingen (eerlijk genoemd)
 
-- Ctrl+P gaat naar het **actieve venster** op het moment van versturen. Als
-  iemand tussendoor een ander venster aanklikt vlak voordat het printmenu
-  opent, kan het printmenu in het verkeerde programma verschijnen. Voor de
-  testfase is dit acceptabel; voor productie kan dit verder dichtgetimmerd
-  worden (bijv. door het PDF-venster expliciet naar voren te halen vlak
-  voor het versturen van Ctrl+P).
-- Welke PDF-viewer opent (Edge, Acrobat, etc.) hangt af van wat op die
-  laptop als standaard is ingesteld voor `.pdf`-bestanden. Ctrl+P werkt in
-  vrijwel alle gangbare viewers, maar is niet 100% universeel getest.
-- Dit script is niet "self-healing": als het script zelf crasht, herstart
-  het niet vanzelf (Taakplanner start het alleen bij aanmelden). Voor nu
-  prima voor een test; voor permanent gebruik kan dit later steviger
-  gemaakt worden (bijv. automatisch herstarten bij een fout).
+- Dit is nog de testversie van de hele keten: de verzendlabel-pagina in de
+  PDF is een placeholder (geen echte PostNL-barcode) totdat de PostNL-API-
+  koppeling er is.
+- De trigger is nu nog de "Stuur testorder"-knop in het beheerpaneel, niet
+  een echte binnenkomende Shopify-bestelling — die koppeling (orders/paid-
+  webhook) is een vervolgstap.
+- Geen automatische updates: een nieuwe versie van het programma betekent
+  opnieuw `npm run dist` draaien en de nieuwe installer uitvoeren.

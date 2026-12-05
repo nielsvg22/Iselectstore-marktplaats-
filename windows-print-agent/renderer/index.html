@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>iSelectStore Printprogramma</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <img src="../assets/logo-mark.png" alt="" class="mark">
+    <div class="titles">
+      <div class="brand">iSelectStore</div>
+      <div class="sub">Printprogramma</div>
+    </div>
+  </header>
+
+  <main>
+    <div class="statusCard">
+      <div class="statusRow">
+        <span id="statusDot" class="dot dot-connecting"></span>
+        <span id="statusText">Verbinden...</span>
+      </div>
+      <div id="backendUrl" class="backendUrl"></div>
+    </div>
+
+    <div class="section">
+      <div class="sectionTitle">Recente bestellingen</div>
+      <ul id="jobList" class="jobList">
+        <li class="jobEmpty">Nog geen bestellingen binnengekomen.</li>
+      </ul>
+    </div>
+  </main>
+
+  <footer>
+    <label class="toggleRow">
+      <input type="checkbox" id="autoStartToggle">
+      <span>Automatisch starten bij opstarten Windows</span>
+    </label>
+  </footer>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

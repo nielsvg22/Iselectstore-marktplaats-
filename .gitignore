@@ -20,3 +20,6 @@ extensions/*/dist/
 **/*-storage-state.json
 test-results/
 playwright-report/
+windows-print-agent/config.json
+windows-print-agent/node_modules/
+windows-print-agent/dist/

@@ -1,0 +1,100 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --navy: #1f3049;
+  --coral: #f9858b;
+  --coral-ink: #ef6570;
+  --muted: #6b7280;
+  --line: #e7e9ec;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'Poppins', system-ui, sans-serif;
+  color: var(--navy);
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.topbar {
+  background: var(--navy);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  flex: 0 0 auto;
+}
+
+.topbar .mark { width: 32px; height: 32px; }
+.topbar .brand { font-size: 17px; font-weight: 800; line-height: 1.1; }
+.topbar .sub { font-size: 11.5px; color: #c7d0dd; font-weight: 500; }
+
+main {
+  flex: 1 1 auto;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.statusCard {
+  background: #fafbfc;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 24px;
+}
+
+.statusRow { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
+
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.dot-connecting { background: #9ca3af; animation: pulse 1.4s infinite; }
+.dot-connected { background: #22c55e; }
+.dot-processing { background: var(--coral); animation: pulse 1.4s infinite; }
+.dot-disconnected { background: #ef4444; }
+.dot-error { background: #ef4444; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.backendUrl { margin-top: 8px; font-size: 11px; color: var(--muted); word-break: break-all; }
+
+.sectionTitle {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.jobList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+.jobList li {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.jobList .jobEmpty { color: var(--muted); border-style: dashed; justify-content: center; }
+.jobList .jobTime { color: var(--muted); font-size: 11.5px; flex: 0 0 auto; }
+.jobList .jobOk { color: #15803d; }
+.jobList .jobErr { color: #dc2626; }
+
+footer {
+  flex: 0 0 auto;
+  border-top: 1px solid var(--line);
+  padding: 14px 20px;
+}
+
+.toggleRow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--navy); cursor: pointer; }
