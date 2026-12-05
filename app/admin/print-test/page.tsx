@@ -15,7 +15,7 @@ export default async function PrintTestPage({ searchParams }: PrintTestPageProps
     <main style={{ maxWidth: 560, margin: "0 auto", padding: "32px 20px" }}>
       <h1 style={{ fontSize: 22 }}>Print-test (factuur + label)</h1>
       <p style={{ color: "#6b7280" }}>
-        Stuurt een dummy bestelling naar de printwachtrij. Het Windows-programma op Twans laptop pikt 'm op, opent de
+        Stuurt een dummy bestelling naar de printwachtrij. Het Windows-programma op Twans laptop pikt &apos;m op, opent de
         gebundelde PDF (factuur + label) in de standaard PDF-viewer, en opent het printmenu — zonder zelf te printen.
       </p>
 
