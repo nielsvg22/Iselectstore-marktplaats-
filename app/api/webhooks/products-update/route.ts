@@ -123,12 +123,19 @@ export async function POST(req: NextRequest) {
     // should skip the retry, otherwise a past failure (e.g. missing photos,
     // an invalid model name) would block every future retry forever.
     const hasSucceededBefore = existingLink?.concept_status === "concept" && Number(existingLink.goedgeplaatst_ad_id) > 0;
+    // Deliberately NOT awaited — see the matching comment in
+    // products-create/route.ts. Shopify fires products/update repeatedly
+    // within seconds during an interactive edit (confirmed live: 6 deliveries
+    // in 13s for one product); awaiting this here held up each delivery's
+    // response long enough to trigger Shopify's own webhook retry, stacking
+    // duplicate work on top and tipping the account over its Admin API rate
+    // limit (429 "Exceeded 2 calls per second").
     if (!hasSucceededBefore) {
-      await autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
+      autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
         /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
       });
     } else if (watermarkResult && watermarkResult.processed > 0) {
-      await autoCreateGoedgeplaatstConceptAd(productId, { forceImageResync: true }).catch(() => {
+      autoCreateGoedgeplaatstConceptAd(productId, { forceImageResync: true }).catch(() => {
         /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
       });
     }

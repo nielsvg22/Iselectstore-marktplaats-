@@ -80,12 +80,22 @@ export async function POST(req: NextRequest) {
     // Second, independent placement route (lib/goedgeplaatst/) — saves a
     // GoedGeplaatst concept ad automatically the moment a new, in-stock
     // product is added, instead of requiring a manual click in the admin
-    // panel. Status is always "concept" (hard-guarded in
-    // lib/goedgeplaatst/config.ts), so this never publishes anything or
-    // creates a cost — same safety boundary as the manual button. Gated on
-    // inventory for the same reason the inventory notification above is:
-    // no point creating a concept for a product that isn't sellable yet.
-    await autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
+    // panel. Status stays "concept" unless GOEDGEPLAATST_ALLOW_PUBLISH is
+    // explicitly true (hard-guarded in lib/goedgeplaatst/config.ts), same
+    // safety boundary as the manual button. Gated on inventory for the same
+    // reason the inventory notification above is: no point creating a
+    // concept for a product that isn't sellable yet.
+    //
+    // Deliberately NOT awaited (same reasoning as the Instagram/TikTok/
+    // Facebook calls below): this does its own Shopify + GoedGeplaatst API
+    // round-trips (now two, since the auto-publish step added one more),
+    // serialized per product by its own in-process lock. Awaiting it here
+    // held up this webhook's HTTP response long enough to blow past
+    // Shopify's webhook timeout during a burst of rapid edits, which made
+    // Shopify retry the delivery — stacking MORE of this same work on top
+    // and tipping the account over its 2-req/s Admin API rate limit
+    // (confirmed live: 429 "Exceeded 2 calls per second").
+    autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
       /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
     });
 
