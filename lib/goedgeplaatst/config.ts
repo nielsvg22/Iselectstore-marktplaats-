@@ -134,10 +134,18 @@ export function assertEndpointAllowed(path: string): void {
   }
 }
 
-/** Only one advertisement status is ever allowed to be written in this version. */
+/**
+ * "concept" is always allowed. "active" (GoedGeplaatst's dashboard calls
+ * this "Normaal") is allowed only when GOEDGEPLAATST_ALLOW_PUBLISH=true —
+ * the same flag that already gates the separate /publish/ call, since an
+ * "active"-status ad is the dashboard-visible counterpart of exactly what
+ * that flag already does live on Marktplaats. With the flag off, this stays
+ * the original concept-only guard.
+ */
 export function assertConceptStatusOnly(status: string): void {
-  if (status !== "concept") {
-    throw new Error(`Status "${status}" is niet toegestaan — deze versie mag advertenties uitsluitend als "concept" opslaan.`);
+  const allowed = status === "concept" || (status === "active" && getGoedgeplaatstConfig().allowPublish);
+  if (!allowed) {
+    throw new Error(`Status "${status}" is niet toegestaan — vereist GOEDGEPLAATST_ALLOW_PUBLISH=true voor "active", anders alleen "concept".`);
   }
 }
 

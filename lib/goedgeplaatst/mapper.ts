@@ -7,8 +7,16 @@
 import { ProductPreview } from "../marktplaats/orchestrator";
 import { CONDITION_ATTRIBUTE_MAP, formatStorageValue } from "../marktplaats/feedBuilder";
 import { GPSR_MANUFACTURER_ATTRIBUTE_KEYS, GoedgeplaatstAttributeDefinition, GoedgeplaatstCreateAdInput } from "./types";
-import { assertConceptStatusOnly, ManufacturerInfo } from "./config";
+import { assertConceptStatusOnly, getGoedgeplaatstConfig, ManufacturerInfo } from "./config";
 import { GOEDGEPLAATST_ATTRIBUTE_MAP } from "./attributeMap";
+
+/** "active" (GoedGeplaatst calls this "Normaal" in hun dashboard) once
+ * GOEDGEPLAATST_ALLOW_PUBLISH is on — same flag that already gates the
+ * separate live /publish/ call, so the ad's own status now matches what
+ * actually happens on Marktplaats instead of staying "concept" forever. */
+function currentAdStatus(): "concept" | "active" {
+  return getGoedgeplaatstConfig().allowPublish ? "active" : "concept";
+}
 
 export interface ManualAdInput {
   title: string;
@@ -160,14 +168,15 @@ export function buildManualAdPayload(params: {
   manualOverrides?: ManualAttributeOverrides;
 }): AdMappingResult {
   const { input, userId, categoryId, categoryAttributes, manufacturer, manualOverrides } = params;
-  assertConceptStatusOnly("concept");
+  const status = currentAdStatus();
+  assertConceptStatusOnly(status);
 
   const { values, manualKeys } = applyManualOverrides({}, manualOverrides);
   const { statuses, missingMandatory } = resolveAttributes(categoryAttributes, values, manufacturer, manualKeys);
 
   const payload: GoedgeplaatstCreateAdInput = {
     userId,
-    status: "concept",
+    status,
     type: "supply",
     title: input.title.slice(0, 60),
     description: input.description,
@@ -204,7 +213,8 @@ export function buildAdPayloadFromShopifyPreview(params: {
   manualOverrides?: ManualAttributeOverrides;
 }): AdMappingResult {
   const { preview, userId, categoryId, categoryAttributes, manufacturer, manualOverrides } = params;
-  assertConceptStatusOnly("concept");
+  const status = currentAdStatus();
+  assertConceptStatusOnly(status);
 
   // Deliberately `r.shopifyValue` (the raw Shopify-sourced value), NOT
   // `r.marktplaatsValue`. `marktplaatsValue` only gets set when
@@ -267,7 +277,7 @@ export function buildAdPayloadFromShopifyPreview(params: {
 
   const payload: GoedgeplaatstCreateAdInput = {
     userId,
-    status: "concept",
+    status,
     externalAdId,
     type: "supply",
     title: preview.marktplaatsTitle.slice(0, 60),

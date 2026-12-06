@@ -12,10 +12,12 @@ import { logGoedgeplaatstSync } from "./logging";
  *
  * Deliberately mirrors the SAME constraints as the manual button and the
  * rest of this integration:
- *  - status is always "concept" (createConceptAd never does anything else —
- *    see lib/goedgeplaatst/config.ts's assertConceptStatusOnly/
- *    assertEndpointAllowed hard guards), so this can never publish anything
- *    or create a cost, same as a manual click.
+ *  - status is "concept" by default, and only ever becomes "active" (the
+ *    GoedGeplaatst-dashboard-visible counterpart of what the publish call
+ *    below already does on Marktplaats) when GOEDGEPLAATST_ALLOW_PUBLISH is
+ *    explicitly true — see lib/goedgeplaatst/config.ts's
+ *    assertConceptStatusOnly/assertEndpointAllowed hard guards. With the
+ *    flag off, this still can never publish anything or create a cost.
  *  - idempotent via the existing shopify:<productId> link key — a retried
  *    webhook delivery (Shopify does retry) reuses the existing ad instead
  *    of creating a duplicate, exactly like clicking the button twice would.
