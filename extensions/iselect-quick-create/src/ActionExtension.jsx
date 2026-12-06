@@ -24,6 +24,15 @@ function base64FromDataUrl(dataUrl) {
   return idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
 }
 
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error("Kon bestand niet lezen."));
+    reader.readAsDataURL(file);
+  });
+}
+
 async function uploadDraftImages(token, productId, images) {
   const result = { added: 0, error: "" };
   for (const img of images || []) {
@@ -116,13 +125,13 @@ function QuickCreateAction() {
 
   // Geen losse "fotovoorbeeld"-aanroep meer (was lib/.../api.js:previewImageFile
   // -> /api/shopify/quick-photo-preview): dat round-trip-naar-de-server-en-
-  // terug bleek herhaaldelijk onbetrouwbaar in de extensie-sandbox (zie git-
-  // historie: blob:/data:-URL's werken hier ook al niet, en er is geen
-  // natively-ondersteunde Shopify-bestandskiezer voor deze schermsoort —
-  // shopify.resourcePicker ondersteunt alleen product/variant/collection).
-  // De bestandsnaam + status is voldoende feedback; de echte foto verschijnt
-  // zodra 'ie na het aanmaken naar Shopify wordt geüpload (uploadImages
-  // hieronder, een al bewezen werkend, ander codepad).
+  // terug bleek herhaaldelijk onbetrouwbaar in de extensie-sandbox. In
+  // plaats daarvan genereren we de preview lokaal via FileReader naar een
+  // data-URL — hetzelfde src-formaat dat <s-thumbnail> al aantoonbaar
+  // rendert voor de AI-foto-omweg hieronder (fetchDraft zet preview:
+  // image.dataUrl) — dus geen serverrit nodig. shopify.resourcePicker blijft
+  // hier geen optie (ondersteunt alleen product/variant/collection, geen
+  // losse bestanden), vandaar nog steeds <s-drop-zone> voor de selectie zelf.
   function handlePendingFiles(fileList) {
     if (submittingRef.current || reviewingRef.current) return;
     const incoming = Array.from(fileList || []);
@@ -139,12 +148,25 @@ function QuickCreateAction() {
     const known = new Set(photosRef.current.map((p) => p.id));
     for (const file of incoming) {
       const id = `local:${fileIdentity(file)}`;
-      if (!known.has(id)) { added.push({ id, filename: file.name, file, loading: false }); known.add(id); }
+      if (!known.has(id)) { added.push({ id, filename: file.name, file, loading: true }); known.add(id); }
     }
     const room = MAX_PENDING_FILES - photosRef.current.length;
     setImageError(added.length > room ? "Je kunt maximaal 5 foto's kiezen. Verwijder eerst een foto om een andere toe te voegen." : "");
     const accepted = added.slice(0, Math.max(0, room));
     updatePhotos((prev) => [...prev, ...accepted]);
+
+    // Preview per bestand asynchroon inladen — mag de selectie zelf niet
+    // blokkeren, en een foto die ondertussen alweer verwijderd is (of
+    // waarvan de volgorde/id niet meer bestaat) mag niet alsnog verschijnen.
+    for (const photo of accepted) {
+      readFileAsDataUrl(photo.file)
+        .then((dataUrl) => {
+          updatePhotos((prev) => prev.map((p) => (p.id === photo.id ? { ...p, preview: dataUrl, loading: false } : p)));
+        })
+        .catch(() => {
+          updatePhotos((prev) => prev.map((p) => (p.id === photo.id ? { ...p, loading: false } : p)));
+        });
+    }
   }
 
   function movePhoto(id, direction) {
