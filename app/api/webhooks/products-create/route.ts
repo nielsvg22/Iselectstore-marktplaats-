@@ -89,39 +89,45 @@ export async function POST(req: NextRequest) {
       /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
     });
 
-    // Third, independent channel — auto-posts the product to Instagram.
-    // Currently points at a separate TEST Instagram account (see
-    // lib/instagram/config.ts's INSTAGRAM_ENVIRONMENT) until that's
-    // deliberately switched to the real iSelectStore account; a missing
-    // token forces mock mode either way, so this is a safe no-op until
-    // credentials are configured. Deliberately NOT awaited — the function
-    // itself waits out a grace period (INSTAGRAM_POST_DELAY_SECONDS) before
-    // actually posting, to let a merchant's in-progress multi-photo upload
-    // finish landing, and that wait must not hold up this webhook response.
-    autoPostProductToInstagram(productId).catch(() => {
-      /* autoPostProductToInstagram already logs its own failures */
-    });
+    // Third/fourth/fifth channels — Instagram, TikTok, Facebook auto-posting.
+    // Gated on SOCIAL_AUTO_POST_ENABLED (default true) so these can be
+    // switched off temporarily — e.g. while isolating a GoedGeplaatst-only
+    // test — without touching the GoedGeplaatst/inventory/lifecycle logic
+    // above, which always keeps running regardless of this flag.
+    if (process.env.SOCIAL_AUTO_POST_ENABLED !== "false") {
+      // Auto-posts the product to Instagram. Currently points at a separate
+      // TEST Instagram account (see lib/instagram/config.ts's
+      // INSTAGRAM_ENVIRONMENT) until that's deliberately switched to the
+      // real iSelectStore account; a missing token forces mock mode either
+      // way, so this is a safe no-op until credentials are configured.
+      // Deliberately NOT awaited — the function itself waits out a grace
+      // period (INSTAGRAM_POST_DELAY_SECONDS) before actually posting, to
+      // let a merchant's in-progress multi-photo upload finish landing, and
+      // that wait must not hold up this webhook response.
+      autoPostProductToInstagram(productId).catch(() => {
+        /* autoPostProductToInstagram already logs its own failures */
+      });
 
-    // Fourth, independent channel — auto-posts the product to TikTok as a
-    // photo carousel. Currently points at a separate TEST TikTok Sandbox
-    // app (see lib/tiktok/config.ts's TIKTOK_ENVIRONMENT) until that's
-    // deliberately switched to the real iSelectStore account; a missing
-    // token forces mock mode either way, so this is a safe no-op until
-    // credentials are configured. Also deliberately not awaited — same
-    // grace-period reasoning as autoPostProductToInstagram above.
-    autoPostProductToTiktok(productId).catch(() => {
-      /* autoPostProductToTiktok already logs its own failures */
-    });
+      // Auto-posts the product to TikTok as a photo carousel. Currently
+      // points at a separate TEST TikTok Sandbox app (see
+      // lib/tiktok/config.ts's TIKTOK_ENVIRONMENT) until that's
+      // deliberately switched to the real iSelectStore account; a missing
+      // token forces mock mode either way, so this is a safe no-op until
+      // credentials are configured. Also deliberately not awaited — same
+      // grace-period reasoning as autoPostProductToInstagram above.
+      autoPostProductToTiktok(productId).catch(() => {
+        /* autoPostProductToTiktok already logs its own failures */
+      });
 
-    // Fifth, independent channel — auto-posts the product to the
-    // iSelectStore Facebook Page. Currently mock-only until
-    // FACEBOOK_TEST_PAGE_ID/FACEBOOK_TEST_PAGE_ACCESS_TOKEN (or the
-    // production pair) are configured — see lib/facebook/config.ts. Also
-    // deliberately not awaited, same grace-period reasoning as the other
-    // channels above.
-    autoPostProductToFacebook(productId).catch(() => {
-      /* autoPostProductToFacebook already logs its own failures */
-    });
+      // Auto-posts the product to the iSelectStore Facebook Page. Currently
+      // mock-only until FACEBOOK_TEST_PAGE_ID/FACEBOOK_TEST_PAGE_ACCESS_TOKEN
+      // (or the production pair) are configured — see lib/facebook/config.ts.
+      // Also deliberately not awaited, same grace-period reasoning as the
+      // other channels above.
+      autoPostProductToFacebook(productId).catch(() => {
+        /* autoPostProductToFacebook already logs its own failures */
+      });
+    }
   }
 
   return NextResponse.json({ ok: true });
