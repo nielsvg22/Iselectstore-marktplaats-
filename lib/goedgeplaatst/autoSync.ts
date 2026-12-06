@@ -4,6 +4,41 @@ import { createConceptAd, publishAdToMarktplaats } from "./service";
 import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
 
+// Per-product mutex: Shopify commonly fires products/create AND
+// products/update (or several products/update) within the same second for
+// one product (e.g. the create-then-add-photos flow). Two overlapping
+// calls for the SAME product both read goedgeplaatst_product_link before
+// either had written its row, so both concluded "no ad yet" and both
+// POSTed — GoedGeplaatst's externalAdId folded that into one ad, but the
+// image step ran twice as two ADDs instead of one ADD + one REPLACE,
+// leaving a stale duplicate photo behind (confirmed live on a MacBook test
+// ad). Serializing per shopifyProductId — safe because this runs as one
+// long-lived Node process (Dockerfile/entrypoint.sh), never multiple
+// serverless instances — makes the second call see the first's finished
+// DB write and take the already-linked/force-resync path instead.
+const productLocks = new Map<string, Promise<void>>();
+
+async function withProductLock<T>(shopifyProductId: string, fn: () => Promise<T>): Promise<T> {
+  const previous = productLocks.get(shopifyProductId) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  productLocks.set(
+    shopifyProductId,
+    previous.then(() => gate)
+  );
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (productLocks.get(shopifyProductId) === previous.then(() => gate)) {
+      productLocks.delete(shopifyProductId);
+    }
+  }
+}
+
 /**
  * Automatically saves a new Shopify product as a GoedGeplaatst concept ad
  * — called from app/api/webhooks/products-create/route.ts so this happens
@@ -47,6 +82,10 @@ import { logGoedgeplaatstSync } from "./logging";
  * other step in this best-effort sync — it never breaks the webhook.
  */
 export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: { forceImageResync?: boolean }): Promise<void> {
+  return withProductLock(shopifyProductId, () => runAutoCreateGoedgeplaatstConceptAd(shopifyProductId, options));
+}
+
+async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: { forceImageResync?: boolean }): Promise<void> {
   try {
     const preview = await buildProductPreview(shopifyProductId);
 
