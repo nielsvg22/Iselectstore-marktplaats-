@@ -405,10 +405,10 @@ export function QuickCreateClient({ initialProductType, knownProductTypes, store
       </div>
 
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-        <button onClick={() => submit("draft")} disabled={busy} style={btnStyle()}>
+        <button onClick={() => submit("draft")} disabled={busy || missing > 0} style={btnStyle()}>
           {busy ? "Bezig…" : "Opslaan als concept"}
         </button>
-        <button onClick={() => submit("active")} disabled={busy} style={btnStyle(true)}>
+        <button onClick={() => submit("active")} disabled={busy || missing > 0} style={btnStyle(true)}>
           {busy ? "Bezig…" : "Product aanmaken en publiceren"}
         </button>
       </div>
