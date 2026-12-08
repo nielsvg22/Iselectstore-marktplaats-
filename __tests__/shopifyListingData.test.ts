@@ -82,6 +82,17 @@ describe("Shopify listing data", () => {
     });
   });
 
+  it("removes internal condition warnings while keeping genuine cosmetic notes", async () => {
+    const data = productResponse();
+    const warning = "LET OP — controleer: Conditie was 'zeer net' (ongeldig) — gecorrigeerd naar 'Zeer nette staat' op basis van titel.";
+    data.product.custom.nodes.push({ key: "cosmetic_notes", value: warning + "\nKlein krasje op de rand." });
+    fetchMock.mockResolvedValueOnce(response(data));
+
+    const listing = await getShopifyListingData("123");
+
+    expect(listing.structuredFields.cosmetic_notes).toBe("Klein krasje op de rand.");
+  });
+
   it("fetches only the paginated connection and preserves image order", async () => {
     const first = productResponse();
     first.product.images.pageInfo = { hasNextPage: true, endCursor: "image-cursor" };

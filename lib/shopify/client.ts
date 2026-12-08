@@ -254,14 +254,25 @@ export async function getAllProductMetafields(productId: string): Promise<Shopif
   return data.metafields as ShopifyMetafield[];
 }
 
+const CONDITION_CORRECTION_NOTICE = /^[ \t]*LET OP[ \t]*[—–-][ \t]*controleer:[ \t]*Conditie was '[^'\r\n]+' \(ongeldig\)[ \t]*[—–-][ \t]*gecorrigeerd naar '[^'\r\n]+' op basis van titel\.[ \t]*(?:\r?\n|$)/gim;
+
+function toProductFields(fields: Array<{ key: string; value: string | number | boolean }>): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const { key, value } of fields) {
+    if (key === "cosmetic_notes") {
+      const cleaned = String(value).replace(CONDITION_CORRECTION_NOTICE, "").trim();
+      if (cleaned) values[key] = cleaned;
+    } else {
+      values[key] = String(value);
+    }
+  }
+  return values;
+}
+
 /** Returns the storefront-facing `custom` namespace fields (condition, battery_percentage, warranty_months, …) the theme reads — as a flat key/value map. */
 export async function getCustomFields(productId: string): Promise<Record<string, string>> {
   const data = await shopifyFetch(`/products/${productId}/metafields.json?limit=250&namespace=custom`);
-  const out: Record<string, string> = {};
-  for (const m of data.metafields as ShopifyMetafield[]) {
-    out[m.key] = String(m.value);
-  }
-  return out;
+  return toProductFields(data.metafields as ShopifyMetafield[]);
 }
 
 /** Sets a product's "Page title" / "Meta description" SEO fields (Admin → product → Search engine listing). */
@@ -295,12 +306,7 @@ export async function setProductSeo(productId: string, seoTitle: string, seoDesc
  */
 export async function getStructuredFields(productId: string): Promise<Record<string, string>> {
   const [mktFields, customFields] = await Promise.all([getProductMetafields(productId), getCustomFields(productId)]);
-  const out: Record<string, string> = {};
-  for (const m of mktFields) {
-    out[m.key] = String(m.value);
-  }
-  Object.assign(out, customFields);
-  return out;
+  return { ...toProductFields(mktFields), ...customFields };
 }
 
 export async function setStructuredField(productId: string, key: string, value: string, type = "single_line_text_field") {
@@ -762,11 +768,11 @@ export async function getShopifyListingData(productId: string): Promise<ShopifyL
     readListingConnection(id, "structured", product.structured),
     readListingConnection(id, "custom", product.custom),
   ]);
-  const customFields = Object.fromEntries(custom.map(({ key, value }) => [key, value]));
+  const customFields = toProductFields(custom);
   return {
     shop,
     customFields,
-    structuredFields: { ...Object.fromEntries(structured.map(({ key, value }) => [key, value])), ...customFields },
+    structuredFields: { ...toProductFields(structured), ...customFields },
     product: {
       id: Number(product.legacyResourceId),
       title: product.title,
