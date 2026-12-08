@@ -32,10 +32,19 @@ describe("Marktplaats description generator", () => {
     expect(desc).toBe("Mijn eigen beschrijving");
   });
 
-  it("never blindly copies the raw Shopify HTML body without stripping tags", () => {
+  it("never blindly copies the raw Shopify HTML body without stripping unsupported tags", () => {
     const template = PRODUCT_TEMPLATES.iPhone;
     const desc = generateMarktplaatsDescription(template, {}, "iPhone 15 Pro", "<p>Some <b>html</b></p>");
     expect(desc).not.toContain("<p>");
-    expect(desc).toContain("Some html");
+    // <b> is kept deliberately — GoedGeplaatst's own API supports it for bold text.
+    expect(desc).toContain("Some <b>html</b>");
+  });
+
+  it("converts a Shopify <ul><li> list into bulleted lines", () => {
+    const template = PRODUCT_TEMPLATES.iPhone;
+    const desc = generateMarktplaatsDescription(template, {}, "iPhone 15 Pro", "<ul><li>Eerste punt</li><li>Tweede punt</li></ul>");
+    expect(desc).toContain("• Eerste punt");
+    expect(desc).toContain("• Tweede punt");
+    expect(desc).not.toContain("<li>");
   });
 });

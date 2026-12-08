@@ -1,6 +1,28 @@
 import { ProductTemplate } from "../templates/types";
 import { FIELD_LIBRARY } from "../templates/types";
 
+/**
+ * Zet Shopify's eigen product-body_html (vrije-tekst HTML die Twan zelf
+ * per product invult, bijv. een <ul><li>-lijst onder "Gedetailleerde
+ * productbeschrijving") om naar leesbare platte tekst voor GoedGeplaatst.
+ * Was voorheen een blinde tag-strip die <li>-items herleidde tot kale
+ * regels zonder bullet — nu blijven lijst-items "• "-bullets en blijft
+ * <strong>/<b> vet (GoedGeplaatst ondersteunt <b>, zie standardMarktplaatsFooter
+ * hierboven), precies zoals Twan het zelf in Shopify opmaakt.
+ */
+function shopifyBodyHtmlToText(html: string): string {
+  return html
+    .replace(/<li[^>]*>/gi, "• ")
+    .replace(/<\/li>/gi, "\n")
+    .replace(/<\/(p|div|ul|ol)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<(strong|b)[^>]*>/gi, "<b>")
+    .replace(/<\/(strong|b)>/gi, "</b>")
+    .replace(/<(?!\/?b>)[^>]+>/gi, "")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+}
+
 function formatLine(key: string, value: string): string | null {
   const field = FIELD_LIBRARY[key];
   const label = field?.label ?? key;
@@ -54,7 +76,7 @@ export function generateMarktplaatsDescription(
   }
 
   if (shopifyBodyHtml && shopifyBodyHtml.trim().length > 0) {
-    const plain = shopifyBodyHtml.replace(/<[^>]+>/g, "").trim();
+    const plain = shopifyBodyHtmlToText(shopifyBodyHtml);
     if (plain.length > 0) sections.push(plain, "");
   }
 
