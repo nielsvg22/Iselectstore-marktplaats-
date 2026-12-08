@@ -7,7 +7,8 @@ import { FIELD_LIBRARY } from "../templates/types";
 const MARKTPLAATS_TITLE_MAX_LENGTH = 60;
 
 function humanizeValue(key: string, value: string): string {
-  if (key === "storage_gb" || key === "ram_gb") return `${value}GB`;
+  if (key === "storage_gb") return Number(value) === 1024 ? "1TB" : `${value}GB`;
+  if (key === "ram_gb") return `${value}GB`;
   if (key === "battery_percentage") return `${value}%`;
   return value;
 }

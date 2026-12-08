@@ -63,7 +63,7 @@ function bucketRam(raw: string): string | null {
   if (gb < 2) return "Minder dan 2 GB";
   if (gb <= 6) return "4 tot 6 GB";
   if (gb <= 16) return "8 tot 16 GB";
-  if (gb <= 32) return "16 tot 32 GB";
+  if (gb < 32) return "16 tot 32 GB";
   if (gb <= 64) return "32 tot 64 GB";
   return "64 GB of meer";
 }

@@ -196,9 +196,12 @@ const macbook: ProductTemplate = {
   ],
   shopifyTitleFields: ["model", "screen_size", "chip", "ram_gb", "storage_gb"],
   shopifyFeatureFields: ["model", "ram_gb", "storage_gb", "color", "chip", "battery_percentage", "condition", "warranty_months", "keyboard_layout", "cycle_count"],
-  // Advertentietitel: "MacBook Air M1 256GB grijs / 88% batt / zeer net / garantie"
-  // — compact gehouden omdat Marktplaats max 60 tekens toelaat.
-  marktplaatsTitleFields: ["model", "chip", "storage_gb", "color"],
+  // Advertentietitel: "MacBook Air M1 16GB 256GB grijs / 88% batt / zeer net / garantie"
+  // — compact gehouden omdat Marktplaats max 60 tekens toelaat. RAM staat er
+  // altijd bij (expliciete wens: RAM is voor een MacBook net zo bepalend als
+  // opslag, dus mag nooit ontbreken, in tegenstelling tot de *Extra*-velden
+  // verderop die bij een te lange titel wel mogen wegvallen).
+  marktplaatsTitleFields: ["model", "chip", "ram_gb", "storage_gb", "color"],
   // Volgorde = prioriteit bij inkorten: popt van achteren af, dus
   // cosmetic_highlight (bijv. "Krasvrij") staat hier bewust VÓÓR condition —
   // condition valt eerder weg dan de highlight wanneer de titel te lang is.

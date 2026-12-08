@@ -56,6 +56,19 @@ const handle = app.getRequestHandler();
  * specifically needs that Vercel's serverless functions can't do".
  */
 function startWoocommerceScheduler(serverPort) {
+  // Separate, explicit opt-in — deliberately NOT implied by merely having
+  // credentials configured. Incident (2026-12-08): the scheduler auto-fired
+  // 30s after boot the moment WOOCOMMERCE_CONSUMER_KEY/SECRET existed,
+  // before the one-time reconciliation backfill (app/api/woocommerce/
+  // reconcile/route.ts) had ever been run for real, creating 19 live
+  // Shopify products of which 5 were exact duplicates of already-existing
+  // ones. This flag must be set to exactly "true" by a human, after that
+  // backfill has been confirmed complete, before the scheduler is allowed
+  // to run automatically again.
+  if (process.env.WOOCOMMERCE_SYNC_SCHEDULER_ENABLED !== "true") {
+    console.log("[woocommerce] WOOCOMMERCE_SYNC_SCHEDULER_ENABLED is not \"true\" — sync scheduler not started (set it explicitly once the one-time reconciliation backfill is done).");
+    return;
+  }
   if (!process.env.WOOCOMMERCE_CONSUMER_KEY || !process.env.WOOCOMMERCE_CONSUMER_SECRET) {
     console.log("[woocommerce] WOOCOMMERCE_CONSUMER_KEY/SECRET not set — sync scheduler not started.");
     return;

@@ -27,6 +27,30 @@ describe("iPhone template — FASE 49 testcase", () => {
   });
 });
 
+describe("storage_gb humanization", () => {
+  const template = PRODUCT_TEMPLATES.MacBook;
+
+  it("shows 1TB instead of 1024GB", () => {
+    const title = generateShopifyTitle(template, {
+      model: "MacBook Pro",
+      chip: "M5",
+      ram_gb: "32",
+      storage_gb: "1024",
+    });
+    expect(title).toBe("MacBook Pro M5 32GB 1TB");
+  });
+
+  it("keeps a plain GB suffix for every other size", () => {
+    const title = generateShopifyTitle(template, {
+      model: "MacBook Pro",
+      chip: "M5",
+      ram_gb: "32",
+      storage_gb: "512",
+    });
+    expect(title).toBe("MacBook Pro M5 32GB 512GB");
+  });
+});
+
 describe("MacBook template — FASE 49 testcase", () => {
   const template = PRODUCT_TEMPLATES.MacBook;
   const data = {
@@ -49,7 +73,7 @@ describe("MacBook template — FASE 49 testcase", () => {
   it("builds the extended Marktplaats title", () => {
     const shopifyTitle = generateShopifyTitle(template, data);
     const mpTitle = generateMarktplaatsTitle(template, data, shopifyTitle);
-    expect(mpTitle).toBe("MacBook Pro M3 Pro 512GB zwart / 93% batt / 12 mnd garantie");
+    expect(mpTitle).toBe("MacBook Pro M3 Pro 18GB 512GB zwart / 93% batt / garantie");
     expect(mpTitle.length).toBeLessThanOrEqual(60);
   });
 });
@@ -71,10 +95,10 @@ describe("MacBook advertentietitel — afgesproken formaat", () => {
   it("maakt 'Model Chip Opslag Kleur / batt / garantie' binnen 60 tekens — conditie valt als eerste weg (lager dan cosmetic_highlight/garantie)", () => {
     const shopifyTitle = generateShopifyTitle(template, data);
     const mpTitle = generateMarktplaatsTitle(template, data, shopifyTitle);
-    expect(mpTitle).toBe("MacBook Air M1 256GB grijs / 88% batt / 12 mnd garantie");
+    expect(mpTitle).toBe("MacBook Air M1 8GB 256GB grijs / 88% batt / 12 mnd garantie");
     expect(mpTitle.length).toBeLessThanOrEqual(60);
     expect(mpTitle).not.toContain("13,3"); // schermformaat hoort niet in de MP-titel
-    expect(mpTitle).not.toContain("8GB");
+    expect(mpTitle).toContain("8GB"); // RAM moet altijd in de MacBook-titel staan
   });
 
   it("houdt cosmetic_highlight boven conditie wanneer de titel te lang is (conditie valt als eerste weg)", () => {
