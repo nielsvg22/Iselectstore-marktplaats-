@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyShopifyWebhookHmac } from "@/lib/soldImage/webhookAuth";
-import { getProduct, hasPositiveInventory, getCustomFields, setProductSeo } from "@/lib/shopify/client";
+import { getShopifyListingData, hasPositiveInventory, setProductSeo } from "@/lib/shopify/client";
 import { buildSeoTitle, buildSeoDescription } from "@/lib/shopify/seo";
 import { watermarkProductImages } from "@/lib/watermark/watermarkService";
 import { logSync } from "@/lib/logging";
@@ -39,20 +39,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Productverwerking tijdelijk gepauzeerd voor een integratietest." }, { status: 503 });
   }
 
-  const product = await getProduct(productId);
+  const listingData = await getShopifyListingData(productId);
+  const { product, customFields } = listingData;
 
   // Imported via lib/woocommerce/sync.ts (BestBuyPhone.nl one-way sync) —
   // explicitly excluded from GoedGeplaatst/Instagram/TikTok/Facebook
   // auto-publish (see that module's own header comment); every other
   // automation below (SEO, lifecycle, condition, watermarking, restock
   // notifications) still runs the same as for any other product.
-  const isWoocommerceImport = (await getCustomFields(productId).catch((): Record<string, string> => ({})))[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
+  const isWoocommerceImport = customFields[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
 
   if (!product.metafields_global_title_tag || !product.metafields_global_description_tag) {
     const price = product.variants?.[0]?.price;
     if (price) {
-      await getCustomFields(productId)
-        .then((fields) => setProductSeo(productId, buildSeoTitle(product.title), buildSeoDescription(product.title, fields, price)))
+      await setProductSeo(productId, buildSeoTitle(product.title), buildSeoDescription(product.title, customFields, price))
         .catch((err) => {
           const message = err instanceof Error ? err.message : String(err);
           logSync({ shopifyProductId: productId, action: "seo_generate_error", message }).catch(() => {});
@@ -94,9 +94,10 @@ export async function POST(req: NextRequest) {
   // Covers the (uncommon) case a product is created with photos already
   // attached. The usual create-then-add-photos flow is handled by the same
   // call in products-update. Idempotent, never fails the webhook.
-  await watermarkProductImages(productId, product).catch((err) => {
+  const watermarkResult = await watermarkProductImages(productId, product).catch((err) => {
     const message = err instanceof Error ? err.message : String(err);
     logSync({ shopifyProductId: productId, action: "watermark_error", message }).catch(() => {});
+    return null;
   });
 
   if (hasPositiveInventory(product)) {
@@ -124,7 +125,8 @@ export async function POST(req: NextRequest) {
     // and tipping the account over its 2-req/s Admin API rate limit
     // (confirmed live: 429 "Exceeded 2 calls per second").
     if (!isWoocommerceImport) {
-      autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
+      const imagesUnchanged = watermarkResult?.processed === 0 && watermarkResult.errors === 0;
+      autoCreateGoedgeplaatstConceptAd(productId, { listingData: imagesUnchanged ? listingData : undefined }).catch(() => {
         /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
       });
     }

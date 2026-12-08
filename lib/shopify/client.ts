@@ -674,6 +674,123 @@ async function shopifyGraphQL<T = any>(query: string, variables?: Record<string,
   return json.data as T;
 }
 
+interface ShopifyConnection<T> {
+  nodes: T[];
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+}
+
+interface ListingVariant {
+  legacyResourceId: string;
+  price: string;
+  compareAtPrice: string | null;
+  inventoryQuantity: number | null;
+  barcode: string | null;
+  inventoryItem: { legacyResourceId: string; tracked: boolean };
+}
+
+interface ListingProduct {
+  legacyResourceId: string;
+  title: string;
+  createdAt: string;
+  descriptionHtml: string;
+  productType: string;
+  vendor: string;
+  handle: string;
+  status: string;
+  tags: string[];
+  seo: { title: string | null; description: string | null };
+  images: ShopifyConnection<{ id: string; url: string }>;
+  variants: ShopifyConnection<ListingVariant>;
+  structured: ShopifyConnection<{ key: string; value: string }>;
+  custom: ShopifyConnection<{ key: string; value: string }>;
+}
+
+export interface ShopifyListingData {
+  product: ShopifyProduct;
+  customFields: Record<string, string>;
+  structuredFields: Record<string, string>;
+  shop: { myshopifyDomain: string; primaryDomain: { host: string } | null };
+}
+
+const LISTING_CONNECTIONS = {
+  images: "images(first: 25, after: $after) { nodes { id url } pageInfo { hasNextPage endCursor } }",
+  variants: "variants(first: 10, after: $after) { nodes { legacyResourceId price compareAtPrice inventoryQuantity barcode inventoryItem { legacyResourceId tracked } } pageInfo { hasNextPage endCursor } }",
+  structured: `structured: metafields(first: 40, after: $after, namespace: "${MKT_NAMESPACE}") { nodes { key value } pageInfo { hasNextPage endCursor } }`,
+  custom: 'custom: metafields(first: 40, after: $after, namespace: "custom") { nodes { key value } pageInfo { hasNextPage endCursor } }',
+};
+
+async function readListingConnection<T>(
+  id: string,
+  key: keyof typeof LISTING_CONNECTIONS,
+  firstPage: ShopifyConnection<T>
+): Promise<T[]> {
+  const nodes = [...firstPage.nodes];
+  let page = firstPage;
+  while (page.pageInfo.hasNextPage) {
+    const after = page.pageInfo.endCursor;
+    if (!after) throw new Error(`Shopify gaf geen cursor terug voor ${key} van ${id}.`);
+    const data = await shopifyGraphQL<{ product: Record<typeof key, ShopifyConnection<T>> | null }>(
+      `query ListingPage($id: ID!, $after: String!) { product(id: $id) { ${LISTING_CONNECTIONS[key]} } }`,
+      { id, after }
+    );
+    if (!data.product) throw new Error(`Shopify-product ${id} niet gevonden.`);
+    page = data.product[key];
+    nodes.push(...page.nodes);
+  }
+  return nodes;
+}
+
+/** Loads the product and both metafield namespaces together for webhooks and listing previews. */
+export async function getShopifyListingData(productId: string): Promise<ShopifyListingData> {
+  const id = productId.startsWith("gid://shopify/Product/") ? productId : `gid://shopify/Product/${productId}`;
+  const { product, shop } = await shopifyGraphQL<{ product: ListingProduct | null; shop: ShopifyListingData["shop"] }>(
+    `query ProductForListing($id: ID!, $after: String) {
+      shop { myshopifyDomain primaryDomain { host } }
+      product(id: $id) {
+        legacyResourceId title createdAt descriptionHtml productType vendor handle status tags seo { title description }
+        ${Object.values(LISTING_CONNECTIONS).join("\n")}
+      }
+    }`,
+    { id }
+  );
+  if (!product) throw new Error(`Shopify-product ${productId} niet gevonden.`);
+  const [images, variants, structured, custom] = await Promise.all([
+    readListingConnection(id, "images", product.images),
+    readListingConnection(id, "variants", product.variants),
+    readListingConnection(id, "structured", product.structured),
+    readListingConnection(id, "custom", product.custom),
+  ]);
+  const customFields = Object.fromEntries(custom.map(({ key, value }) => [key, value]));
+  return {
+    shop,
+    customFields,
+    structuredFields: { ...Object.fromEntries(structured.map(({ key, value }) => [key, value])), ...customFields },
+    product: {
+      id: Number(product.legacyResourceId),
+      title: product.title,
+      created_at: product.createdAt,
+      product_type: product.productType,
+      vendor: product.vendor,
+      body_html: product.descriptionHtml,
+      handle: product.handle,
+      status: product.status.toLowerCase(),
+      tags: product.tags.join(", "),
+      metafields_global_title_tag: product.seo.title,
+      metafields_global_description_tag: product.seo.description,
+      images: images.map((image, index) => ({ id: Number(image.id.split("/").pop()), src: image.url, position: index + 1 })),
+      variants: variants.map((variant) => ({
+        id: Number(variant.legacyResourceId),
+        price: variant.price,
+        compare_at_price: variant.compareAtPrice,
+        inventory_quantity: variant.inventoryQuantity ?? 0,
+        inventory_management: variant.inventoryItem.tracked ? "shopify" : null,
+        inventory_item_id: Number(variant.inventoryItem.legacyResourceId),
+        barcode: variant.barcode,
+      })),
+    },
+  };
+}
+
 export interface ShopifyDeliveryRate {
   id: string;
   name: string;

@@ -18,7 +18,7 @@ import { getSoldImageState, markPending, markRestoring } from "@/lib/soldImage/s
 import { getSoldImageSettings } from "@/lib/soldImage/settingsService";
 import { processProductNow } from "@/lib/soldImage/soldImageService";
 import { watermarkProductImages } from "@/lib/watermark/watermarkService";
-import { getProduct, hasPositiveInventory, getCustomFields } from "@/lib/shopify/client";
+import { getShopifyListingData, hasPositiveInventory } from "@/lib/shopify/client";
 import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 import { logSync } from "@/lib/logging";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
@@ -55,14 +55,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Productverwerking tijdelijk gepauzeerd voor een integratietest." }, { status: 503 });
   }
 
-  const [product, existing] = await Promise.all([getProduct(productId), getSoldImageState(productId)]);
+  const [listingData, existing] = await Promise.all([getShopifyListingData(productId), getSoldImageState(productId)]);
+  const { product, customFields } = listingData;
 
   // Imported via lib/woocommerce/sync.ts (BestBuyPhone.nl one-way sync) —
   // explicitly excluded from GoedGeplaatst/Instagram/TikTok/Facebook
   // auto-publish, including on every re-sync update this webhook also
   // fires for (see that module's own header comment). Every other
   // automation below still runs the same as for any other product.
-  const isWoocommerceImport = (await getCustomFields(productId).catch((): Record<string, string> => ({})))[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
+  const isWoocommerceImport = customFields[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
 
   if (isSoldOut(product)) {
     // Only schedule if this product isn't already pending/applied — markPending
@@ -146,7 +147,9 @@ export async function POST(req: NextRequest) {
     // limit (429 "Exceeded 2 calls per second").
     if (!isWoocommerceImport) {
       if (!hasSucceededBefore) {
-        autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
+        const imagesUnchanged = watermarkResult?.processed === 0 && watermarkResult.errors === 0
+          && existing?.status !== "pending" && existing?.status !== "applied" && existing?.status !== "restoring";
+        autoCreateGoedgeplaatstConceptAd(productId, { listingData: imagesUnchanged ? listingData : undefined }).catch(() => {
           /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
         });
       } else if (watermarkResult && watermarkResult.processed > 0) {

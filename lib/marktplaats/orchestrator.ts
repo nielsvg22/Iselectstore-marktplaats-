@@ -1,4 +1,4 @@
-import { getProduct, getShopDomainInfo, getStructuredFields, ShopifyProduct } from "../shopify/client";
+import { getShopifyListingData, ShopifyListingData } from "../shopify/client";
 import { getTemplate } from "../templates/registry";
 import { ProductTemplate } from "../templates/types";
 import { getCategoryMapping } from "./categoryService";
@@ -65,9 +65,8 @@ async function getStoredOverrides(shopifyProductId: string): Promise<{ customTit
  * Runs the full, side-effect-free pipeline used by both "Test Marktplaats
  * mapping" and the preview step before a real publish (FASE 26 / #18).
  */
-export async function buildProductPreview(shopifyProductId: string): Promise<ProductPreview> {
-  const product: ShopifyProduct = await getProduct(shopifyProductId);
-  const rawData = await getStructuredFields(shopifyProductId);
+export async function buildProductPreview(shopifyProductId: string, listingData?: ShopifyListingData): Promise<ProductPreview> {
+  const { product, structuredFields: rawData, shop } = listingData ?? await getShopifyListingData(shopifyProductId);
   const overrides = await getStoredOverrides(shopifyProductId);
 
   const template = getTemplate(product.product_type);
@@ -121,8 +120,7 @@ export async function buildProductPreview(shopifyProductId: string): Promise<Pro
 
   let productUrl: string | null = null;
   if (product.handle) {
-    const { myshopifyDomain, primaryDomain } = await getShopDomainInfo();
-    productUrl = `https://${primaryDomain ?? myshopifyDomain}/products/${product.handle}`;
+    productUrl = `https://${shop.primaryDomain?.host ?? shop.myshopifyDomain}/products/${product.handle}`;
   }
 
   const validation = runPreflightValidation({

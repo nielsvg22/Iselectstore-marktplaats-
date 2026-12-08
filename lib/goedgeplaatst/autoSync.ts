@@ -1,3 +1,4 @@
+import type { ShopifyListingData } from "../shopify/client";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
 import { createConceptAd, publishAdToMarktplaats } from "./service";
@@ -37,6 +38,11 @@ async function withProductLock<T>(shopifyProductId: string, fn: () => Promise<T>
       productLocks.delete(shopifyProductId);
     }
   }
+}
+
+interface AutoSyncOptions {
+  forceImageResync?: boolean;
+  listingData?: ShopifyListingData;
 }
 
 /**
@@ -81,13 +87,13 @@ async function withProductLock<T>(shopifyProductId: string, fn: () => Promise<T>
  * relies on; a publish failure here is logged and swallowed, same as every
  * other step in this best-effort sync — it never breaks the webhook.
  */
-export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: { forceImageResync?: boolean }): Promise<void> {
+export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: AutoSyncOptions): Promise<void> {
   return withProductLock(shopifyProductId, () => runAutoCreateGoedgeplaatstConceptAd(shopifyProductId, options));
 }
 
-async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: { forceImageResync?: boolean }): Promise<void> {
+async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: AutoSyncOptions): Promise<void> {
   try {
-    const preview = await buildProductPreview(shopifyProductId);
+    const preview = await buildProductPreview(shopifyProductId, options?.listingData);
 
     const categoryId = resolveGoedgeplaatstCategoryId(preview.productType);
     if (categoryId === null) {
