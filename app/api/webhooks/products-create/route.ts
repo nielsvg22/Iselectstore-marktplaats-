@@ -33,6 +33,12 @@ export async function POST(req: NextRequest) {
   }
 
   const productId = String(payload.id);
+  const testProductId = process.env.SHOPIFY_PRODUCT_WEBHOOK_TEST_ID;
+  const testUntil = Date.parse(process.env.SHOPIFY_PRODUCT_WEBHOOK_TEST_UNTIL ?? "");
+  if (testProductId && Date.now() < testUntil && productId !== testProductId) {
+    return NextResponse.json({ error: "Productverwerking tijdelijk gepauzeerd voor een integratietest." }, { status: 503 });
+  }
+
   const product = await getProduct(productId);
 
   // Imported via lib/woocommerce/sync.ts (BestBuyPhone.nl one-way sync) —
