@@ -20,6 +20,7 @@ function makePreview(partial: Partial<ProductPreview> = {}): ProductPreview {
     template: {} as unknown as ProductPreview["template"],
     data: {},
     price: 999,
+    productUrl: null,
     ...partial,
   };
 }

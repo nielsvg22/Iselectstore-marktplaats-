@@ -306,6 +306,9 @@ export function buildAdPayloadFromShopifyPreview(params: {
       },
     ],
     price: { model: "fixed", price: toCents(preview.price) },
+    // Only sent to GoedGeplaatst/Marktplaats as the ad's own "url" field —
+    // never rendered on the webshop itself (the theme never reads this).
+    url: preview.productUrl ?? undefined,
   };
 
   return { payload, attributeStatuses: statuses, missingMandatory };
