@@ -53,6 +53,8 @@ function toInstagramSafeImageUrl(url: string): string {
  *    real one's credentials are deliberately swapped in.
  */
 export async function autoPostProductToInstagram(shopifyProductId: string): Promise<void> {
+  if (process.env.INSTAGRAM_AUTO_POST_ENABLED === "false") return;
+
   let claimed = false;
   try {
     // Atomically claim this product BEFORE doing anything slow — Shopify
