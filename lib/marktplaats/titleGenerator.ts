@@ -13,17 +13,34 @@ function humanizeValue(key: string, value: string): string {
 }
 
 /**
+ * True when `needle` already appears as a whole word inside `haystack` —
+ * used to skip a title part that's already baked into an earlier one.
+ * Confirmed live: custom.model is free text (no Shopify choices
+ * validation, unlike condition/sim_type), so a merchant can type the chip
+ * name straight into it ("MacBook Air M1") instead of leaving that to the
+ * separate chip field — without this check that produced "MacBook Air M1
+ * M1" once chip ("M1") got appended again.
+ */
+function containsWholeWord(haystack: string, needle: string): boolean {
+  const trimmed = needle.trim();
+  if (!trimmed) return false;
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|\\s)${escaped}(\\s|$)`, "i").test(haystack);
+}
+
+/**
  * Clean Shopify title — built ONLY from shopifyTitleFields.
  * NEVER includes battery condition or warranty (rule #9 / acceptance #5-6).
  */
 export function generateShopifyTitle(template: ProductTemplate, data: Record<string, string>): string {
-  const parts = template.shopifyTitleFields
-    .map((key) => {
-      const value = data[key];
-      if (!value || value.trim().length === 0) return null;
-      return humanizeValue(key, value);
-    })
-    .filter((v): v is string => Boolean(v));
+  const parts: string[] = [];
+  for (const key of template.shopifyTitleFields) {
+    const value = data[key];
+    if (!value || value.trim().length === 0) continue;
+    const humanized = humanizeValue(key, value);
+    if (containsWholeWord(parts.join(" "), humanized)) continue;
+    parts.push(humanized);
+  }
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
@@ -86,17 +103,18 @@ export function generateMarktplaatsTitle(
     return customTitle.trim();
   }
 
-  const fromTitleFields = template.marktplaatsTitleFields
-    ? template.marktplaatsTitleFields
-        .map((key) => {
-          const value = data[key];
-          return value && value.trim().length > 0 ? shortTitleValue(key, value) : null;
-        })
-        .filter((v): v is string => Boolean(v))
-        .join(" ")
-        .replace(/\s+/g, " ")
-        .trim()
-    : "";
+  let fromTitleFields = "";
+  if (template.marktplaatsTitleFields) {
+    const titleFieldParts: string[] = [];
+    for (const key of template.marktplaatsTitleFields) {
+      const value = data[key];
+      if (!value || value.trim().length === 0) continue;
+      const short = shortTitleValue(key, value);
+      if (containsWholeWord(titleFieldParts.join(" "), short)) continue;
+      titleFieldParts.push(short);
+    }
+    fromTitleFields = titleFieldParts.join(" ").replace(/\s+/g, " ").trim();
+  }
   // GoedGeplaatst/Marktplaats reject an empty or too-short title outright
   // ("missing field: externalAdId"'s sibling error, "title-too-short: field
   // too short: title (min 5 characters)" — confirmed live). That happens

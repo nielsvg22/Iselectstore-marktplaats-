@@ -68,13 +68,25 @@ describe("MacBook advertentietitel — afgesproken formaat", () => {
     warranty_months: "12",
   };
 
-  it("maakt 'Model Chip Opslag Kleur / batt / conditie / garantie' binnen 60 tekens", () => {
+  it("maakt 'Model Chip Opslag Kleur / batt / garantie' binnen 60 tekens — conditie valt als eerste weg (lager dan cosmetic_highlight/garantie)", () => {
     const shopifyTitle = generateShopifyTitle(template, data);
     const mpTitle = generateMarktplaatsTitle(template, data, shopifyTitle);
-    expect(mpTitle).toBe("MacBook Air M1 256GB grijs / 88% batt / zeer net / garantie");
+    expect(mpTitle).toBe("MacBook Air M1 256GB grijs / 88% batt / 12 mnd garantie");
     expect(mpTitle.length).toBeLessThanOrEqual(60);
     expect(mpTitle).not.toContain("13,3"); // schermformaat hoort niet in de MP-titel
     expect(mpTitle).not.toContain("8GB");
+  });
+
+  it("houdt cosmetic_highlight boven conditie wanneer de titel te lang is (conditie valt als eerste weg)", () => {
+    // battery/warranty bewust weggelaten — isoleert de highlight-vs-conditie
+    // prioriteit zelf, los van garantie's eigen "verkort in plaats van
+    // verwijderen"-gedrag.
+    const shortData = { model: data.model, chip: data.chip, storage_gb: data.storage_gb, color: data.color, condition: data.condition };
+    const shopifyTitle = generateShopifyTitle(template, shortData);
+    const mpTitle = generateMarktplaatsTitle(template, { ...shortData, cosmetic_highlight: "Minimale gebruikssporen" }, shopifyTitle);
+    expect(mpTitle).toContain("Minimale gebruikssporen");
+    expect(mpTitle).not.toContain("zeer net");
+    expect(mpTitle.length).toBeLessThanOrEqual(60);
   });
 });
 

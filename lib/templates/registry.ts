@@ -199,7 +199,10 @@ const macbook: ProductTemplate = {
   // Advertentietitel: "MacBook Air M1 256GB grijs / 88% batt / zeer net / garantie"
   // — compact gehouden omdat Marktplaats max 60 tekens toelaat.
   marktplaatsTitleFields: ["model", "chip", "storage_gb", "color"],
-  marktplaatsTitleExtraFields: ["battery_percentage", "condition", "warranty_months", "cosmetic_highlight"],
+  // Volgorde = prioriteit bij inkorten: popt van achteren af, dus
+  // cosmetic_highlight (bijv. "Krasvrij") staat hier bewust VÓÓR condition —
+  // condition valt eerder weg dan de highlight wanneer de titel te lang is.
+  marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months", "cosmetic_highlight", "condition"],
   marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "cycle_count", "cosmetic_highlight", "accessories", "cosmetic_notes"],
   marktplaatsAttributes: ["condition", "ram_gb", "storage_gb", "color", "chip", "manufacturer_name"],
 };
