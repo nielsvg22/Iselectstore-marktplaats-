@@ -98,12 +98,18 @@ async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, opt
     }
 
     if (!preview.validation.publishable) {
+      // Was a generic one-liner — gaf geen enkel aanknopingspunt waarom een
+      // product keer op keer werd overgeslagen (confirmed live: 77 identieke
+      // meldingen voor hetzelfde product over 25 minuten, zonder dat uit de
+      // log af te leiden viel welk veld het was). De losse failing checks
+      // zijn er al (preview.validation.checks), nu ook daadwerkelijk gelogd.
+      const failing = preview.validation.checks.filter((c) => c.status === "error").map((c) => `${c.label}: ${c.detail ?? "ontbreekt"}`);
       await logGoedgeplaatstSync({
         linkKey: `shopify:${shopifyProductId}`,
         shopifyProductId,
         action: "auto_create_concept_ad",
         result: "error",
-        message: "Validatie niet publiceerbaar — automatische GoedGeplaatst-concept overgeslagen.",
+        message: `Validatie niet publiceerbaar — automatische GoedGeplaatst-concept overgeslagen. ${failing.join(" | ")}`,
       });
       return;
     }
