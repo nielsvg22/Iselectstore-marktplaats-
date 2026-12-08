@@ -232,6 +232,8 @@ async function upsertLink(params: {
   );
 }
 
+const SHOPIFY_PRODUCT_CREATED_AT_CUTOFF = Date.parse("2026-12-08T22:25:00+01:00");
+
 /**
  * Creates a GoedGeplaatst concept advertisement (POST /ads/, status=concept
  * ONLY — never anything else), optionally adds images (PUT /images/<adId>),
@@ -246,6 +248,16 @@ async function upsertLink(params: {
  * submit, retried request) can never create duplicate advertisements.
  */
 export async function createConceptAd(params: CreateConceptAdParams): Promise<CreateConceptAdResult> {
+  if (params.shopifyProductId !== null) {
+    const createdAt = Date.parse(params.preview?.shopifyCreatedAt ?? "");
+    if (!Number.isFinite(createdAt)) {
+      throw new GoedgeplaatstConfigError("De aanmaaktijd van dit Shopify-product kon niet worden vastgesteld.");
+    }
+    if (createdAt < SHOPIFY_PRODUCT_CREATED_AT_CUTOFF) {
+      throw new GoedgeplaatstConfigError("Dit Shopify-product is aangemaakt vóór 8 december 2026 om 22:25 Nederlandse tijd en mag niet naar GoedGeplaatst.");
+    }
+  }
+
   const config = getGoedgeplaatstConfig();
   const mock = isGoedgeplaatstMockMode();
 

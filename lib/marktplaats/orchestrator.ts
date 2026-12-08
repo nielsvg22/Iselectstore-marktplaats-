@@ -12,6 +12,7 @@ import { query } from "../db";
 
 export interface ProductPreview {
   shopifyProductId: string;
+  shopifyCreatedAt: string | null;
   productType: string;
   shopifyTitle: string;
   marktplaatsTitle: string;
@@ -145,6 +146,7 @@ export async function buildProductPreview(shopifyProductId: string): Promise<Pro
 
   return {
     shopifyProductId,
+    shopifyCreatedAt: product.created_at ?? null,
     productType: product.product_type,
     shopifyTitle,
     marktplaatsTitle,

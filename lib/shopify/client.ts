@@ -50,6 +50,7 @@ export interface ShopifyVariant {
 export interface ShopifyProduct {
   id: number;
   title: string;
+  created_at?: string;
   product_type: string;
   vendor: string;
   body_html: string | null;
