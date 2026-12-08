@@ -67,7 +67,7 @@ export function generateMarktplaatsDescription(
 
   const cosmetic = data.cosmetic_notes;
   if (cosmetic && cosmetic.trim().length > 0) {
-    sections.push("Uiterlijke staat:", cosmetic.trim(), "");
+    sections.push("<b>Uiterlijke staat:</b>", cosmetic.trim(), "");
   }
 
   const accessories = data.accessories;
