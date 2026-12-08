@@ -13,13 +13,28 @@ import { query } from "../db";
  * render — verified empirically against a real product image URL — so this
  * is applied unconditionally rather than only when the ratio looks risky,
  * keeping the behavior simple and consistent across every post.
+ *
+ * Also routes through app/api/instagram/image-proxy: Shopify's CDN does
+ * content negotiation on the Accept header and serves WebP instead of JPEG
+ * when a request's Accept includes image/webp (confirmed live, &format=jpg
+ * does NOT override this) — Instagram's own media-fetcher apparently sends
+ * such an Accept header, and its Graph API only accepts JPEG for
+ * image_url, so every post failed with "Only photo or video can be
+ * accepted as media type" / error_subcode 2207052 ("media could not be
+ * fetched") even though the exact same URL fetched as a normal JPEG for
+ * anything (curl, a browser) that doesn't send that header. The proxy
+ * re-fetches with an explicit Accept: image/jpeg and re-serves those
+ * exact bytes, so Instagram's own Accept header can no longer matter.
  */
 function toInstagramSafeImageUrl(url: string): string {
   const u = new URL(url);
   u.searchParams.set("width", "1080");
   u.searchParams.set("height", "1080");
   u.searchParams.set("crop", "center");
-  return u.toString();
+
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
+  if (!appUrl) return u.toString();
+  return `${appUrl}/api/instagram/image-proxy?url=${encodeURIComponent(u.toString())}`;
 }
 
 /**
