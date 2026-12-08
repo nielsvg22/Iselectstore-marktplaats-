@@ -5,12 +5,12 @@ import type { ProductPreview } from "@/lib/marktplaats/orchestrator";
 
 vi.mock("@/lib/db", () => ({ query: vi.fn() }));
 
-function createShopifyAd(shopifyCreatedAt: string | null, force = false) {
+function createShopifyAd(shopifyCreatedAt: string | null, force = false, shopifyStatus = "active") {
   return createConceptAd({
     linkKey: "shopify:123",
     shopifyProductId: "123",
     categoryId: 1,
-    preview: { shopifyCreatedAt } as ProductPreview,
+    preview: { shopifyCreatedAt, shopifyStatus } as ProductPreview,
     force,
   });
 }
@@ -18,6 +18,11 @@ function createShopifyAd(shopifyCreatedAt: string | null, force = false) {
 describe("GoedGeplaatst Shopify creation cutoff", () => {
   beforeEach(() => {
     vi.mocked(query).mockReset();
+  });
+
+  it.each(["draft", "archived"])("blocks Shopify status %s even when forced", async (status) => {
+    await expect(createShopifyAd("2026-12-08T22:25:01+01:00", true, status)).rejects.toThrow("Actief");
+    expect(query).not.toHaveBeenCalled();
   });
 
   it("blocks an older product even when forced", async () => {

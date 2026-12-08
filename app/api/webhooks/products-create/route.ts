@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
     // Shopify retry the delivery — stacking MORE of this same work on top
     // and tipping the account over its 2-req/s Admin API rate limit
     // (confirmed live: 429 "Exceeded 2 calls per second").
-    if (!isWoocommerceImport) {
+    if (!isWoocommerceImport && product.status === "active") {
       const imagesUnchanged = watermarkResult?.processed === 0 && watermarkResult.errors === 0;
       autoCreateGoedgeplaatstConceptAd(productId, { listingData: imagesUnchanged ? listingData : undefined }).catch(() => {
         /* autoCreateGoedgeplaatstConceptAd already logs its own failures */

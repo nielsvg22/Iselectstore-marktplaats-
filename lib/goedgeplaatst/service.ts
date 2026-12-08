@@ -238,7 +238,8 @@ const SHOPIFY_PRODUCT_CREATED_AT_CUTOFF = Date.parse("2026-12-08T22:25:00+01:00"
 // After a restart or eviction, the next update checks the remote concept.
 const confirmedConceptTitles = new Map<number, { title: string; updatedAt: number }>();
 
-export async function syncConceptTitle(product: { id: number; title: string; created_at?: string; updated_at?: string }): Promise<void> {
+export async function syncConceptTitle(product: { id: number; title: string; created_at?: string; updated_at?: string; status?: string }): Promise<void> {
+  if (product.status !== "active") return;
   const createdAt = Date.parse(product.created_at ?? "");
   if (!Number.isFinite(createdAt) || createdAt < SHOPIFY_PRODUCT_CREATED_AT_CUTOFF) return;
 
@@ -297,6 +298,9 @@ export async function syncConceptTitle(product: { id: number; title: string; cre
  */
 export async function createConceptAd(params: CreateConceptAdParams): Promise<CreateConceptAdResult> {
   if (params.shopifyProductId !== null) {
+    if (params.preview?.shopifyStatus !== "active") {
+      throw new GoedgeplaatstConfigError("Zet het Shopify-product eerst op Actief voordat je het naar GoedGeplaatst stuurt.");
+    }
     const createdAt = Date.parse(params.preview?.shopifyCreatedAt ?? "");
     if (!Number.isFinite(createdAt)) {
       throw new GoedgeplaatstConfigError("De aanmaaktijd van dit Shopify-product kon niet worden vastgesteld.");

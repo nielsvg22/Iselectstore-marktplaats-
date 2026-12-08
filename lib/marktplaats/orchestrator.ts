@@ -13,6 +13,7 @@ import { query } from "../db";
 export interface ProductPreview {
   shopifyProductId: string;
   shopifyCreatedAt: string | null;
+  shopifyStatus: string | null;
   productType: string;
   shopifyTitle: string;
   marktplaatsTitle: string;
@@ -149,6 +150,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   return {
     shopifyProductId,
     shopifyCreatedAt: product.created_at ?? null,
+    shopifyStatus: product.status ?? null,
     productType: product.product_type,
     shopifyTitle,
     marktplaatsTitle,

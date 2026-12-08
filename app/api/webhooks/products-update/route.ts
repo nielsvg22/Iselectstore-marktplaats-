@@ -132,20 +132,20 @@ export async function POST(req: NextRequest) {
   // watermark image forever otherwise (nothing else ever re-visits an
   // already-linked product) — that case forces a real image resync.
   if (hasPositiveInventory(product)) {
-    const existingLink = await getLinkForShopifyProduct(productId).catch(() => null);
-    // concept_status="error" rows store goedgeplaatst_ad_id="0" as a
-    // placeholder (truthy string!) — only a genuinely succeeded concept
-    // should skip the retry, otherwise a past failure (e.g. missing photos,
-    // an invalid model name) would block every future retry forever.
-    const hasSucceededBefore = existingLink?.concept_status === "concept" && Number(existingLink.goedgeplaatst_ad_id) > 0;
-    // Deliberately NOT awaited — see the matching comment in
-    // products-create/route.ts. Shopify fires products/update repeatedly
-    // within seconds during an interactive edit (confirmed live: 6 deliveries
-    // in 13s for one product); awaiting this here held up each delivery's
-    // response long enough to trigger Shopify's own webhook retry, stacking
-    // duplicate work on top and tipping the account over its Admin API rate
-    // limit (429 "Exceeded 2 calls per second").
-    if (!isWoocommerceImport) {
+    if (!isWoocommerceImport && product.status === "active") {
+      const existingLink = await getLinkForShopifyProduct(productId).catch(() => null);
+      // concept_status="error" rows store goedgeplaatst_ad_id="0" as a
+      // placeholder (truthy string!) — only a genuinely succeeded concept
+      // should skip the retry, otherwise a past failure (e.g. missing photos,
+      // an invalid model name) would block every future retry forever.
+      const hasSucceededBefore = existingLink?.concept_status === "concept" && Number(existingLink.goedgeplaatst_ad_id) > 0;
+      // Deliberately NOT awaited — see the matching comment in
+      // products-create/route.ts. Shopify fires products/update repeatedly
+      // within seconds during an interactive edit (confirmed live: 6 deliveries
+      // in 13s for one product); awaiting this here held up each delivery's
+      // response long enough to trigger Shopify's own webhook retry, stacking
+      // duplicate work on top and tipping the account over its Admin API rate
+      // limit (429 "Exceeded 2 calls per second").
       if (!hasSucceededBefore) {
         const imagesUnchanged = watermarkResult?.processed === 0 && watermarkResult.errors === 0
           && existing?.status !== "pending" && existing?.status !== "applied" && existing?.status !== "restoring";
@@ -161,7 +161,9 @@ export async function POST(req: NextRequest) {
           /* autoSyncGoedgeplaatstTitle already logs its own failures */
         });
       }
+    }
 
+    if (!isWoocommerceImport) {
       // Covers the common create-then-add-photos flow: products-create fired
       // with zero images (so autoPostProductToInstagram skipped), the photos
       // landed in this update. Own idempotency guard (instagram_post table)

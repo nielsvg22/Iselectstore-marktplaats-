@@ -104,6 +104,7 @@ export async function autoSyncGoedgeplaatstTitle(product: ShopifyListingData["pr
 async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: AutoSyncOptions): Promise<void> {
   try {
     const preview = await buildProductPreview(shopifyProductId, options?.listingData);
+    if (preview.shopifyStatus !== "active") return;
 
     const categoryId = resolveGoedgeplaatstCategoryId(preview.productType);
     if (categoryId === null) {

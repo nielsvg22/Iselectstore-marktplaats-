@@ -5,6 +5,7 @@ import { ProductPreview } from "@/lib/marktplaats/orchestrator";
 
 function makePreview(partial: Partial<ProductPreview> = {}): ProductPreview {
   return {
+    shopifyStatus: "active",
     shopifyCreatedAt: "2026-12-08T21:25:00Z",
     shopifyProductId: "123",
     productType: "iPhone",

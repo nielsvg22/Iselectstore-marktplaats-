@@ -14,7 +14,7 @@ vi.mock("@/lib/goedgeplaatst/config", async (importOriginal) => ({
   isGoedgeplaatstMockMode: () => false,
 }));
 
-const copy = { id: 123, title: "Nieuwe titel voor de kopie", created_at: "2026-12-08T22:26:00+01:00" };
+const copy = { id: 123, status: "active", title: "Nieuwe titel voor de kopie", created_at: "2026-12-08T22:26:00+01:00" };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,6 +44,13 @@ it("leaves a published ad untouched", async () => {
 
 it("keeps the existing cutoff in place", async () => {
   await syncConceptTitle({ ...copy, created_at: "2026-12-08T22:24:59+01:00" });
+
+  expect(query).not.toHaveBeenCalled();
+  expect(goedgeplaatstRequest).not.toHaveBeenCalled();
+});
+
+it("waits for activation before syncing a renamed draft", async () => {
+  await syncConceptTitle({ ...copy, status: "draft" });
 
   expect(query).not.toHaveBeenCalled();
   expect(goedgeplaatstRequest).not.toHaveBeenCalled();
