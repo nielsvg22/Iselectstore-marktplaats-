@@ -1,16 +1,6 @@
 import { query } from "../db";
 import { MarktplaatsCategoryAttribute } from "./types";
 import { ProductTemplate, FIELD_LIBRARY } from "../templates/types";
-import { CONDITION_ATTRIBUTE_MAP } from "./conditionMap";
-
-// Shopify's own "Nieuw product"-formulier lets a merchant type the condition
-// metafield as free text (no enforced dropdown + casing), e.g. "zeer nette
-// staat" instead of the template's "Zeer nette staat" — so this lookup is
-// case-insensitive, unlike attributeMap.ts's conditionTransform which only
-// runs on template-generated (correctly-cased) values.
-const CONDITION_ATTRIBUTE_MAP_LOWER: Record<string, string> = Object.fromEntries(
-  Object.entries(CONDITION_ATTRIBUTE_MAP).map(([k, v]) => [k.toLowerCase(), v])
-);
 
 export interface AttributeMappingResult {
   internalField: string;
@@ -54,10 +44,19 @@ function coerceValue(value: string, attr: MarktplaatsCategoryAttribute): { ok: b
   }
   if (attr.type === "LIST") {
     const allowed = attr.options?.map((o) => o.value) ?? [];
-    if (!allowed.includes(value)) {
+    // Case-insensitive: Shopify's own "Nieuw product"-formulier lets a
+    // merchant type a metafield as free text (no enforced dropdown/casing),
+    // e.g. "zeer nette staat" instead of the template's "Zeer nette staat"
+    // — confirmed live on a MacBook created that way, which otherwise got
+    // rejected here even though the value is a legitimate option, just
+    // differently cased. Returns the canonically-cased option, not the
+    // merchant's raw casing, so downstream consumers (payloadBuilder.ts,
+    // the admin preview) always see the real allowed value.
+    const match = allowed.find((a) => a.toLowerCase() === value.toLowerCase());
+    if (!match) {
       return { ok: false, coerced: null, reason: `"${value}" zit niet in de toegestane waarden: ${allowed.join(", ")}` };
     }
-    return { ok: true, coerced: value };
+    return { ok: true, coerced: match };
   }
   // STRING / OBJECT
   if (attr.maxAllowedLength && value.length > attr.maxAllowedLength) {
@@ -125,15 +124,19 @@ export async function mapProductToAttributes(
       continue;
     }
 
-    // Internal condition values ("Zeer nette staat") never match
-    // Marktplaats's own condition vocabulary ("Zo goed als nieuw") — this
-    // route (unlike attributeMap.ts's conditionTransform) otherwise passes
-    // shopifyValue straight into coerceValue's LIST allowed-values check,
-    // which is what produced the live "invalid value for attributes[0]
-    // (... / condition / zeer nette staat)" GoedGeplaatst API error.
-    const valueToCoerce = internalField === "condition" ? CONDITION_ATTRIBUTE_MAP_LOWER[shopifyValue.trim().toLowerCase()] ?? shopifyValue : shopifyValue;
-
-    const coerced = coerceValue(valueToCoerce, attr);
+    // NOTE: this function is portal-agnostic (feeds both the official
+    // Marktplaats API client's payloadBuilder.ts and, for iPhone only, the
+    // GoedGeplaatst payload — see mapper.ts) and validates against WHATEVER
+    // attribute catalog getAttributesForProductType() resolved (live,
+    // cached, or — as for most categories today — a mock that mirrors our
+    // own internal FIELD_LIBRARY vocabulary as placeholder options). It
+    // must never translate a value into a specific portal's own vocabulary
+    // (e.g. GoedGeplaatst's "Zo goed als nieuw") — that previously broke
+    // validation for every OTHER product type's condition field, since
+    // their mock/real catalog expects our own vocabulary, not
+    // GoedGeplaatst's. GoedGeplaatst-specific condition translation lives
+    // only in lib/goedgeplaatst/mapper.ts and lib/goedgeplaatst/attributeMap.ts.
+    const coerced = coerceValue(shopifyValue, attr);
     if (!coerced.ok) {
       results.push({ internalField, label, shopifyValue, marktplaatsAttributeKey: mpKey, marktplaatsValue: null, status: "value_not_allowed", note: coerced.reason });
       continue;
