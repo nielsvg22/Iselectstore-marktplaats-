@@ -11,6 +11,7 @@ import { autoPostProductToInstagram } from "@/lib/instagram/autoSync";
 import { autoPostProductToTiktok } from "@/lib/tiktok/autoSync";
 import { autoPostProductToFacebook } from "@/lib/facebook/autoSync";
 import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
+import { checkTemplateCompletenessAndNotify } from "@/lib/catalog/completenessCheck";
 import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +52,19 @@ export async function POST(req: NextRequest) {
           logSync({ shopifyProductId: productId, action: "seo_generate_error", message }).catch(() => {});
         });
     }
+  }
+
+  // Catches a product created via Shopify's own native "Dupliceren" action
+  // (bypasses this app's Quick Create validation entirely) with missing
+  // required fields or an invalid dropdown value — see that module's
+  // comment. Never relevant for a WooCommerce import, which never has these
+  // metafields filled in the first place by design (lib/woocommerce/sync.ts)
+  // and would otherwise fire this on every single import. Fire-and-forget,
+  // same reasoning as the social auto-post calls below.
+  if (!isWoocommerceImport) {
+    checkTemplateCompletenessAndNotify(productId, product).catch(() => {
+      /* checkTemplateCompletenessAndNotify already logs its own failures */
+    });
   }
 
   await updateLifecycleState(product).catch((err) => {
