@@ -75,6 +75,23 @@ export async function buildProductPreview(shopifyProductId: string): Promise<Pro
     }
   }
 
+  // sell_price is a *custom* metafield that only Quick Create ever writes —
+  // a product created via Shopify's own "Nieuw product"-formulier (or any
+  // other route that bypasses Quick Create) never gets it set, so it stayed
+  // permanently blank here. The template marks it required, which made
+  // runPreflightValidation reject every such product forever (confirmed
+  // live: 77 failed auto_create_concept_ad attempts over 25 minutes for one
+  // natively-created product, none of them logged anywhere obvious since
+  // it's a silent "not publishable" skip, not an error). Shopify's own
+  // variant price is the authoritative sale price regardless of how the
+  // product was created, so that's the correct fallback here.
+  if (!data.sell_price || data.sell_price.trim().length === 0) {
+    const variantPrice = product.variants[0]?.price;
+    if (variantPrice) {
+      data.sell_price = variantPrice;
+    }
+  }
+
   // Falls back to Shopify's own catalog title when the structured mkt.*
   // fields this is normally built from were never filled in (e.g. a product
   // migrated in bulk, never touched in this app's own editor) — otherwise
