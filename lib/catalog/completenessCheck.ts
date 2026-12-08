@@ -26,6 +26,15 @@ export async function checkTemplateCompletenessAndNotify(productId: string, prod
   if (!template) return; // not one of our recognized types — nothing to check
 
   const raw = await getStructuredFields(productId);
+  // sell_price/new_price are never metafields — same as readQuickProduct in
+  // quickProductService.ts, the variant's own price is the source of truth.
+  // Without this, every single product would falsely report a "missing"
+  // sell_price, since getStructuredFields only ever returns metafields.
+  const variant = product.variants[0];
+  if (variant) {
+    raw.sell_price = variant.price;
+    if (variant.compare_at_price) raw.new_price = variant.compare_at_price;
+  }
   const result = validateQuickProductData(product.product_type, raw);
   if (result.ok) return;
 

@@ -37,11 +37,13 @@ describe("checkTemplateCompletenessAndNotify", () => {
     expect(providerMock.send).not.toHaveBeenCalled();
   });
 
-  it("stays silent when every required field is present and valid", async () => {
+  it("stays silent when every required field is present and valid — sell_price comes from the variant, never a metafield", async () => {
     providerMock.send.mockClear();
     structuredFieldsMock.mockResolvedValue({
       model: "MacBook", chip: "M5", ram_gb: "8", storage_gb: "256",
-      color: "Blauw", condition: "Als nieuw", sell_price: "999",
+      color: "Blauw", condition: "Als nieuw",
+      // Geen sell_price hier — getStructuredFields geeft dat ook in het echt
+      // nooit terug; makeProduct()'s variant.price moet dit alleen al dekken.
     });
     await checkTemplateCompletenessAndNotify("1", makeProduct());
     expect(providerMock.send).not.toHaveBeenCalled();
@@ -50,7 +52,7 @@ describe("checkTemplateCompletenessAndNotify", () => {
   it("emails a clear, actionable alert — exactly the MacBook Neo bug (missing Chip/RAM, invalid condition)", async () => {
     providerMock.send.mockClear();
     structuredFieldsMock.mockResolvedValue({
-      model: "MacBook Neo", condition: "krasvrij", color: "Blauw", sell_price: "999",
+      model: "MacBook Neo", condition: "krasvrij", color: "Blauw",
       // chip, ram_gb ontbreken
     });
     await checkTemplateCompletenessAndNotify("1", makeProduct());
