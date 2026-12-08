@@ -26,6 +26,14 @@ describe("Marktplaats description generator", () => {
     expect(desc).toContain("Alle foto's zijn van het daadwerkelijke apparaat.");
   });
 
+  it("puts the fixed-price sentence as the very first line, before even the title", () => {
+    const template = PRODUCT_TEMPLATES.MacBook;
+    const desc = generateMarktplaatsDescription(template, { storage_gb: "512" }, "MacBook Pro 512GB", null);
+    expect(desc.split("\n")[0]).toBe("<b>Vaste prijs!</b> Lager bieden heeft geen zin.");
+    // Niet dubbel in de footer verderop:
+    expect(desc.match(/Lager bieden heeft geen zin\./g)?.length).toBe(1);
+  });
+
   it("uses the custom description verbatim when set", () => {
     const template = PRODUCT_TEMPLATES.iPhone;
     const desc = generateMarktplaatsDescription(template, {}, "iPhone 15 Pro", null, "Mijn eigen beschrijving");

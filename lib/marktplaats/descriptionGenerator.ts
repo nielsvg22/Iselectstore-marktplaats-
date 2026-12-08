@@ -59,7 +59,11 @@ export function generateMarktplaatsDescription(
     if (line) specLines.push(`- ${line}`);
   }
 
-  const sections: string[] = [shopifyTitle, ""];
+  // Expliciete wens (2026-12-08): "Vaste prijs! Lager bieden heeft geen zin."
+  // moet de allereerste zin van de hele advertentie zijn, vóór zelfs de
+  // titelregel — niet pas onderaan in standardMarktplaatsFooter() zoals
+  // voorheen (die regel staat daarom niet meer dubbel in de footer).
+  const sections: string[] = ["<b>Vaste prijs!</b> Lager bieden heeft geen zin.", "", shopifyTitle, ""];
 
   if (specLines.length > 0) {
     sections.push("Specificaties:", ...specLines, "");
@@ -108,8 +112,6 @@ export function generateMarktplaatsDescription(
  */
 function standardMarktplaatsFooter(): string {
   return [
-    "<b>Vaste prijs!</b> Lager bieden heeft geen zin.",
-    "",
     "<b>Productspecificaties</b>",
     "Zie voor uitgebreide specificaties de Apple-website onder iPhone, iPad of Apple Watch vergelijken of neem contact met ons op.",
     "",
