@@ -290,12 +290,17 @@ export function buildAdPayloadFromShopifyPreview(params: {
   const numericIdMatch = preview.shopifyProductId.match(/(\d+)\s*$/);
   const externalAdId = numericIdMatch ? Number(numericIdMatch[1]) : undefined;
 
+  const titleCharacters = [...preview.goedgeplaatstTitle];
+  const title = titleCharacters.length <= 60
+    ? preview.goedgeplaatstTitle
+    : titleCharacters.slice(0, 59).join("").trimEnd() + "…";
+
   const payload: GoedgeplaatstCreateAdInput = {
     userId,
     status,
     externalAdId,
     type: "supply",
-    title: preview.marktplaatsTitle.slice(0, 60),
+    title,
     description: preview.marktplaatsDescription,
     categoryId,
     attributes: [

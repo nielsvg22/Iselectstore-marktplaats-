@@ -10,6 +10,7 @@ function makePreview(partial: Partial<ProductPreview> = {}): ProductPreview {
     productType: "iPhone",
     shopifyTitle: "iPhone 15 Pro 256GB",
     marktplaatsTitle: "iPhone 15 Pro 256GB",
+    goedgeplaatstTitle: "iPhone 15 Pro 256GB",
     marktplaatsDescription: "Nette iPhone.",
     categoryMapping: null as unknown as ProductPreview["categoryMapping"],
     mappingSource: "mock",
@@ -38,6 +39,22 @@ const gpsrAttributes: GoedgeplaatstAttributeDefinition[] = [
 ];
 
 describe("GoedGeplaatst mapper", () => {
+  it("uses the current Shopify title for a copy with older structured fields", () => {
+    const { payload } = buildAdPayloadFromShopifyPreview({
+      preview: makePreview({
+        marktplaatsTitle: "iPhone 15 Pro 256GB",
+        goedgeplaatstTitle: "iPhone 16 Pro Max 512GB blauw /krasvrij /100% batterij /garantie",
+      }),
+      categoryId: 1,
+      userId: 1,
+      categoryAttributes: [],
+      manufacturer: { tradename: null, address: null, email: null },
+    });
+
+    expect(payload.title).toBe("iPhone 16 Pro Max 512GB blauw /krasvrij /100% batterij /gar…");
+    expect(payload.title.length).toBeLessThanOrEqual(60);
+  });
+
   it("rekent euro's om naar centen voor price.price", () => {
     const { payload } = buildManualAdPayload({
       input: { title: "Test iPhone 13 128GB", description: "Een nette iPhone.", priceEuros: 249.95, imageUrls: [] },

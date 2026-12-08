@@ -16,6 +16,7 @@ export interface ProductPreview {
   productType: string;
   shopifyTitle: string;
   marktplaatsTitle: string;
+  goedgeplaatstTitle: string;
   marktplaatsDescription: string;
   categoryMapping: Awaited<ReturnType<typeof getCategoryMapping>>;
   mappingSource: "mock" | "cache" | "live";
@@ -108,6 +109,9 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   // rejects outright ("title-too-short").
   const shopifyTitle = generateShopifyTitle(template, data) || product.title;
   const marktplaatsTitle = generateMarktplaatsTitle(template, data, shopifyTitle, overrides.customTitle);
+  // Shopify can copy structured fields when duplicating a product. Use the
+  // saved title for GoedGeplaatst so those fields cannot restore the old title.
+  const goedgeplaatstTitle = overrides.customTitle?.trim() || product.title.trim() || marktplaatsTitle;
   const marktplaatsDescription = generateMarktplaatsDescription(template, data, shopifyTitle, product.body_html, overrides.customDescription);
 
   const { mapping, attributes, source } = await getAttributesForProductType(product.product_type);
@@ -148,6 +152,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
     productType: product.product_type,
     shopifyTitle,
     marktplaatsTitle,
+    goedgeplaatstTitle,
     marktplaatsDescription,
     categoryMapping: mapping,
     mappingSource: source,
