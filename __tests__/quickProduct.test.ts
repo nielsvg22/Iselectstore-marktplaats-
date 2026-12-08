@@ -151,6 +151,7 @@ describe("metafield mapping — Test B (single source of truth)", () => {
     accessories: "multi_line_text_field",
     box_included: "boolean",
     cosmetic_notes: "multi_line_text_field",
+    cosmetic_highlight: "single_line_text_field",
     sell_price: "number_decimal",
     new_price: "number_decimal",
     generation: "single_line_text_field",

@@ -103,6 +103,11 @@ export const FIELD_LIBRARY: Record<string, FieldDef> = {
   accessories: { key: "accessories", label: "Accessoires", kind: "textarea", required: false },
   box_included: { key: "box_included", label: "Doos aanwezig", kind: "boolean", required: false },
   cosmetic_notes: { key: "cosmetic_notes", label: "Uiterlijke staat (opmerking)", kind: "textarea", required: false },
+  // Korte highlight (bijv. "Krasvrij") — apart van cosmetic_notes (een hele
+  // alinea, te lang voor de 60-tekens Marktplaats-titel): komt zowel in de
+  // titel (als laatste, dus eerste die wegvalt bij inkorten — zie
+  // titleGenerator.ts) als in de "Specificaties:"-sectie van de beschrijving.
+  cosmetic_highlight: { key: "cosmetic_highlight", label: "Cosmetische highlight (titel + beschrijving)", kind: "text", required: false },
   sell_price: { key: "sell_price", label: "Verkoopprijs", kind: "number", required: true },
   new_price: { key: "new_price", label: "Nieuwprijs (indien bekend)", kind: "number", required: false },
 

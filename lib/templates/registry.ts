@@ -96,6 +96,7 @@ const iphone: ProductTemplate = {
       "accessories",
       "box_included",
       "cosmetic_notes",
+      "cosmetic_highlight",
       "sell_price",
       "new_price",
       "manufacturer_name",
@@ -103,8 +104,8 @@ const iphone: ProductTemplate = {
   ],
   shopifyTitleFields: ["model", "storage_gb", "color"],
   shopifyFeatureFields: ["model", "storage_gb", "color", "sim_type", "battery_percentage", "condition", "warranty_months"],
-  marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months"],
-  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "sim_type", "cosmetic_notes", "accessories", "box_included"],
+  marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "sim_type", "cosmetic_highlight", "cosmetic_notes", "accessories", "box_included"],
   // Order matches the real Marktplaats "Telefoons | Apple" listing layout:
   // Conditie, Opslagcapaciteit, Abonnement, Simlock, Model, Batterijconditie,
   // Kleur, Handelsnaam fabrikant (EU GPSR field). "model" -> the real
@@ -143,6 +144,7 @@ const ipad: ProductTemplate = {
       "accessories",
       "box_included",
       "cosmetic_notes",
+      "cosmetic_highlight",
       "sell_price",
       "new_price",
       "subscription",
@@ -152,8 +154,8 @@ const ipad: ProductTemplate = {
   ],
   shopifyTitleFields: ["model", "storage_gb", "wifi_cellular"],
   shopifyFeatureFields: ["model", "screen_size", "storage_gb", "color", "wifi_cellular", "battery_percentage", "condition", "warranty_months", "apple_pencil_support"],
-  marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months"],
-  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "wifi_cellular", "apple_pencil_support", "cosmetic_notes", "accessories", "box_included"],
+  marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "wifi_cellular", "apple_pencil_support", "cosmetic_highlight", "cosmetic_notes", "accessories", "box_included"],
   marktplaatsAttributes: [
     "condition",
     "storage_gb",
@@ -186,6 +188,7 @@ const macbook: ProductTemplate = {
       "accessories",
       "box_included",
       "cosmetic_notes",
+      "cosmetic_highlight",
       "sell_price",
       "new_price",
       "manufacturer_name",
@@ -196,8 +199,8 @@ const macbook: ProductTemplate = {
   // Advertentietitel: "MacBook Air M1 256GB grijs / 88% batt / zeer net / garantie"
   // — compact gehouden omdat Marktplaats max 60 tekens toelaat.
   marktplaatsTitleFields: ["model", "chip", "storage_gb", "color"],
-  marktplaatsTitleExtraFields: ["battery_percentage", "condition", "warranty_months"],
-  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "cycle_count", "accessories", "cosmetic_notes"],
+  marktplaatsTitleExtraFields: ["battery_percentage", "condition", "warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "cycle_count", "cosmetic_highlight", "accessories", "cosmetic_notes"],
   marktplaatsAttributes: ["condition", "ram_gb", "storage_gb", "color", "chip", "manufacturer_name"],
 };
 
@@ -218,6 +221,7 @@ const imac: ProductTemplate = {
       "condition",
       "warranty_months",
       "cosmetic_notes",
+      "cosmetic_highlight",
       "sell_price",
       "new_price",
       "manufacturer_name",
@@ -225,8 +229,8 @@ const imac: ProductTemplate = {
   ],
   shopifyTitleFields: ["model", "screen_size", "chip", "ram_gb", "storage_gb"],
   shopifyFeatureFields: ["model", "ram_gb", "storage_gb", "color", "chip", "condition", "warranty_months", "keyboard_included", "mouse_included"],
-  marktplaatsTitleExtraFields: ["warranty_months"],
-  marktplaatsDescriptionFields: ["warranty_months", "condition", "keyboard_included", "mouse_included", "cosmetic_notes"],
+  marktplaatsTitleExtraFields: ["warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["warranty_months", "condition", "keyboard_included", "mouse_included", "cosmetic_highlight", "cosmetic_notes"],
   marktplaatsAttributes: ["condition", "ram_gb", "storage_gb", "color", "chip", "manufacturer_name"],
 };
 
@@ -245,6 +249,7 @@ const macmini: ProductTemplate = {
       "warranty_months",
       "accessories",
       "cosmetic_notes",
+      "cosmetic_highlight",
       "sell_price",
       "new_price",
       "manufacturer_name",
@@ -252,8 +257,8 @@ const macmini: ProductTemplate = {
   ],
   shopifyTitleFields: ["model", "chip", "ram_gb", "storage_gb"],
   shopifyFeatureFields: ["model", "ram_gb", "storage_gb", "chip", "condition", "warranty_months"],
-  marktplaatsTitleExtraFields: ["warranty_months"],
-  marktplaatsDescriptionFields: ["warranty_months", "condition", "accessories", "cosmetic_notes"],
+  marktplaatsTitleExtraFields: ["warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["warranty_months", "condition", "cosmetic_highlight", "accessories", "cosmetic_notes"],
   marktplaatsAttributes: ["condition", "ram_gb", "storage_gb", "chip", "manufacturer_name"],
 };
 
@@ -271,6 +276,7 @@ const applewatch: ProductTemplate = {
       "warranty_months",
       "accessories",
       "cosmetic_notes",
+      "cosmetic_highlight",
       "sell_price",
       "new_price",
       "subscription",
@@ -280,8 +286,8 @@ const applewatch: ProductTemplate = {
   ],
   shopifyTitleFields: ["watch_series", "watch_case_size", "watch_connectivity"],
   shopifyFeatureFields: ["watch_series", "watch_case_size", "color", "watch_material", "watch_connectivity", "watch_band", "battery_percentage", "condition", "warranty_months"],
-  marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months"],
-  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "watch_band", "accessories", "cosmetic_notes"],
+  marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "watch_band", "cosmetic_highlight", "accessories", "cosmetic_notes"],
   marktplaatsAttributes: [
     "condition",
     "watch_case_size",
