@@ -1,6 +1,16 @@
 import { query } from "../db";
 import { MarktplaatsCategoryAttribute } from "./types";
 import { ProductTemplate, FIELD_LIBRARY } from "../templates/types";
+import { CONDITION_ATTRIBUTE_MAP } from "./conditionMap";
+
+// Shopify's own "Nieuw product"-formulier lets a merchant type the condition
+// metafield as free text (no enforced dropdown + casing), e.g. "zeer nette
+// staat" instead of the template's "Zeer nette staat" — so this lookup is
+// case-insensitive, unlike attributeMap.ts's conditionTransform which only
+// runs on template-generated (correctly-cased) values.
+const CONDITION_ATTRIBUTE_MAP_LOWER: Record<string, string> = Object.fromEntries(
+  Object.entries(CONDITION_ATTRIBUTE_MAP).map(([k, v]) => [k.toLowerCase(), v])
+);
 
 export interface AttributeMappingResult {
   internalField: string;
@@ -115,7 +125,15 @@ export async function mapProductToAttributes(
       continue;
     }
 
-    const coerced = coerceValue(shopifyValue, attr);
+    // Internal condition values ("Zeer nette staat") never match
+    // Marktplaats's own condition vocabulary ("Zo goed als nieuw") — this
+    // route (unlike attributeMap.ts's conditionTransform) otherwise passes
+    // shopifyValue straight into coerceValue's LIST allowed-values check,
+    // which is what produced the live "invalid value for attributes[0]
+    // (... / condition / zeer nette staat)" GoedGeplaatst API error.
+    const valueToCoerce = internalField === "condition" ? CONDITION_ATTRIBUTE_MAP_LOWER[shopifyValue.trim().toLowerCase()] ?? shopifyValue : shopifyValue;
+
+    const coerced = coerceValue(valueToCoerce, attr);
     if (!coerced.ok) {
       results.push({ internalField, label, shopifyValue, marktplaatsAttributeKey: mpKey, marktplaatsValue: null, status: "value_not_allowed", note: coerced.reason });
       continue;

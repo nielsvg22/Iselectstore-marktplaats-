@@ -2,6 +2,12 @@ import { listProducts } from "../shopify/client";
 import { buildProductPreview } from "./orchestrator";
 import { getTemplate } from "../templates/registry";
 import { getAttributeMapping } from "./mappingEngine";
+import { CONDITION_ATTRIBUTE_MAP } from "./conditionMap";
+
+// Re-exported for lib/goedgeplaatst/mapper.ts and attributeMap.ts, which
+// already import it from here — see conditionMap.ts for why the actual
+// definition lives there instead of in this file.
+export { CONDITION_ATTRIBUTE_MAP };
 
 /**
  * Builds the XML feed Marktplaats Zakelijk/Admarkt polls once a day (see
@@ -57,20 +63,6 @@ const CONDITION_MAP: Record<string, "new" | "refurbished" | "used"> = {
  * strings verbatim, so send only "Zo goed als nieuw" (still like new) or
  * "Gebruikt" (used, same object offered on either side of that split).
  */
-// Exported: lib/goedgeplaatst/mapper.ts needs the exact same condition/
-// storage value conversion — GoedGeplaatst's own live /attributes/ response
-// for categoryId 1737 confirmed the identical "condition" enum
-// (["Nieuw","Refurbished","Zo goed als nieuw","Gebruikt","Niet werkend"])
-// and unit-suffixed "storage" values ("256 GB", "1 TB"), so this is one
-// shared vocabulary, not two that happen to coincide — reuse, don't
-// reimplement.
-export const CONDITION_ATTRIBUTE_MAP: Record<string, string> = {
-  "Als nieuw": "Zo goed als nieuw",
-  "Zeer nette staat": "Zo goed als nieuw",
-  "Nette staat": "Gebruikt",
-  "Zichtbare gebruikssporen": "Gebruikt",
-};
-
 /**
  * The "storage" attribute's value enum is unit-suffixed ("256 GB", "1 TB" —
  * verified against category 1953's live attributeGroups), but
