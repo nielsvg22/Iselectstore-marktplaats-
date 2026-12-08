@@ -234,7 +234,22 @@ export function buildAdPayloadFromShopifyPreview(params: {
   const shopifyValues: Record<string, string | number> = {};
   for (const r of preview.attributeResults) {
     if (r.marktplaatsAttributeKey && r.shopifyValue && r.shopifyValue.trim().length > 0) {
-      shopifyValues[r.marktplaatsAttributeKey] = r.shopifyValue;
+      // r.shopifyValue is the raw internal value ("Zeer nette staat" /
+      // "zeer nette staat" for a native-Shopify-UI-typed metafield) — for
+      // "condition" that never matches GoedGeplaatst's own vocabulary
+      // (Nieuw, Refurbished, Zo goed als nieuw, Gebruikt, Niet werkend),
+      // which is what produced the live "invalid value for attributes[0]
+      // (... / condition / zeer nette staat)" API error. Translate it the
+      // same way lib/goedgeplaatst/attributeMap.ts's conditionTransform
+      // does for the other product types, case-insensitively since the
+      // native Shopify product form has no enforced dropdown/casing.
+      const value =
+        r.internalField === "condition"
+          ? CONDITION_ATTRIBUTE_MAP[r.shopifyValue] ??
+            Object.entries(CONDITION_ATTRIBUTE_MAP).find(([k]) => k.toLowerCase() === r.shopifyValue.trim().toLowerCase())?.[1] ??
+            r.shopifyValue
+          : r.shopifyValue;
+      shopifyValues[r.marktplaatsAttributeKey] = value;
     }
   }
   // Second source: lib/goedgeplaatst/attributeMap.ts, a GoedGeplaatst-OWN,
