@@ -87,6 +87,27 @@ function dedupeImageUrls(wc: WoocommerceProduct): string[] {
   return urls;
 }
 
+/**
+ * Shopify's own storefront collections are smart collections keyed off
+ * `product_type` (Apple iPhone/iPad/MacBooks/Watch/Desktops/Toetsenborden)
+ * and the main "Alle voorraad" collection is keyed off `vendor = iSelectStore`
+ * (confirmed live via the Admin GraphQL collection rules) — a product
+ * created without matching values is ACTIVE and published but invisible on
+ * every storefront page, discoverable only by its direct URL. Order matters:
+ * "MacBook" must be checked before the generic "Mac" substrings it contains.
+ */
+function inferProductType(name: string): string {
+  const n = name.toLowerCase();
+  if (n.includes("iphone")) return "iPhone";
+  if (n.includes("ipad")) return "iPad";
+  if (n.includes("macbook")) return "MacBook";
+  if (n.includes("imac")) return "iMac";
+  if (n.includes("mac mini") || n.includes("mac pro") || n.includes("powermac")) return "Mac mini";
+  if (n.includes("apple watch")) return "Apple Watch";
+  if (n.includes("keyboard") || n.includes("toetsenbord")) return "Keyboard";
+  return "";
+}
+
 /** 0 for anything not actually purchasable right now — an unpublished product counts the same as a sold-out one for our purposes (never deleted, see module comment, just shown as "Uitverkocht" like any other out-of-stock product already is). */
 export function stockQuantityFor(wc: WoocommerceProduct): number {
   if (wc.status !== "publish") return 0;
@@ -151,7 +172,14 @@ async function syncOneProduct(wc: WoocommerceProduct, stats: WoocommerceSyncStat
     const created = await createProduct({
       title: wc.name,
       body_html: bodyHtml,
-      vendor: "BestBuyPhone",
+      // "iSelectStore", not "BestBuyPhone": the main "Alle voorraad" storefront
+      // collection is a smart collection keyed off vendor = "iSelectStore" —
+      // see inferProductType's comment. custom.source=bestbuyphone (below)
+      // already tells apart a WooCommerce-imported product from a manually
+      // added one, so the vendor field is free to match what the storefront
+      // actually needs rather than double as a provenance marker.
+      vendor: "iSelectStore",
+      product_type: inferProductType(wc.name),
       images: images.map((src) => ({ src })),
       variants: [{ price: wc.price || "0.00", inventory_management: "shopify", inventory_policy: "deny", inventory_quantity: stockQuantity }],
       // Set atomically with creation — never as a follow-up metafield
