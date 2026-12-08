@@ -17,6 +17,7 @@ export interface WoocommerceProduct {
   stock_quantity: number | null;
   manage_stock: boolean;
   images: WoocommerceImage[];
+  date_created_gmt: string;
   date_modified_gmt: string;
 }
 

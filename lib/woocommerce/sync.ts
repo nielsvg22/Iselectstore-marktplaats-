@@ -3,7 +3,7 @@ import { createProduct, updateProduct, getProduct, setInventoryQuantity } from "
 import { fetchAllWoocommerceProducts, WoocommerceProduct } from "./client";
 import { query } from "../db";
 import { logSync } from "../logging";
-import { WOOCOMMERCE_SOURCE_NAMESPACE, WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "./config";
+import { WOOCOMMERCE_SOURCE_NAMESPACE, WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE, getImportCutoffDate } from "./config";
 
 /**
  * One-way sync: BestBuyPhone.nl (WooCommerce) -> iSelectStore.nl (Shopify).
@@ -11,6 +11,14 @@ import { WOOCOMMERCE_SOURCE_NAMESPACE, WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURC
  * never product_type/vendor beyond their initial creation value, never any
  * of the marktplaatsdescription/condition/etc. metafields the rest of this
  * app's own templates use.
+ *
+ * Name/photos/description sync only applies to a product THIS sync itself
+ * created (content_sync_enabled=true on its link row). The ~129 products
+ * an earlier manual bulk import already created get their STOCK kept in
+ * sync once linked by the one-time backfill (app/api/woocommerce/
+ * reconcile/route.ts), but never their name/photos/description — per
+ * explicit instruction, so nothing already correctly set up there gets
+ * silently overwritten.
  *
  * SAFETY GUARANTEE for Twan's manually-added Shopify products (and every
  * other pre-existing product): this sync NEVER searches for or matches
@@ -37,6 +45,17 @@ interface LinkRow {
   last_stock_quantity: number | null;
   last_wc_status: string | null;
   marked_sold_out: boolean;
+  /**
+   * false for the ~129 pre-existing products the one-time backfill
+   * (app/api/woocommerce/reconcile/route.ts) linked instead of creating —
+   * per explicit instruction, those keep getting their STOCK synced
+   * forever, but never their name/photos/description, since those were
+   * already correctly set up by the earlier manual import and shouldn't
+   * get silently overwritten. true (the default) for every product this
+   * sync itself creates, which gets the full name/photos/description/
+   * stock sync the module comment describes.
+   */
+  content_sync_enabled: boolean;
 }
 
 export interface WoocommerceSyncStats {
@@ -69,7 +88,7 @@ function dedupeImageUrls(wc: WoocommerceProduct): string[] {
 }
 
 /** 0 for anything not actually purchasable right now — an unpublished product counts the same as a sold-out one for our purposes (never deleted, see module comment, just shown as "Uitverkocht" like any other out-of-stock product already is). */
-function stockQuantityFor(wc: WoocommerceProduct): number {
+export function stockQuantityFor(wc: WoocommerceProduct): number {
   if (wc.status !== "publish") return 0;
   if (wc.stock_status === "outofstock") return 0;
   if (wc.manage_stock && typeof wc.stock_quantity === "number") return Math.max(0, wc.stock_quantity);
@@ -84,12 +103,12 @@ async function getLink(woocommerceProductId: number): Promise<LinkRow | null> {
 async function saveLink(
   woocommerceProductId: number,
   shopifyProductId: string,
-  fields: { descriptionHash: string; imagesHash: string; stockQuantity: number; wcStatus: string; soldOut: boolean }
+  fields: { descriptionHash: string; imagesHash: string; stockQuantity: number; wcStatus: string; soldOut: boolean; contentSyncEnabled: boolean }
 ): Promise<void> {
   await query(
     `INSERT INTO woocommerce_product_link
-       (woocommerce_product_id, shopify_product_id, last_description_hash, last_images_hash, last_stock_quantity, last_wc_status, marked_sold_out, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7, now())
+       (woocommerce_product_id, shopify_product_id, last_description_hash, last_images_hash, last_stock_quantity, last_wc_status, marked_sold_out, content_sync_enabled, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
      ON CONFLICT (woocommerce_product_id) DO UPDATE SET
        shopify_product_id = EXCLUDED.shopify_product_id,
        last_description_hash = EXCLUDED.last_description_hash,
@@ -98,7 +117,7 @@ async function saveLink(
        last_wc_status = EXCLUDED.last_wc_status,
        marked_sold_out = EXCLUDED.marked_sold_out,
        updated_at = now()`,
-    [woocommerceProductId, shopifyProductId, fields.descriptionHash, fields.imagesHash, fields.stockQuantity, fields.wcStatus, fields.soldOut]
+    [woocommerceProductId, shopifyProductId, fields.descriptionHash, fields.imagesHash, fields.stockQuantity, fields.wcStatus, fields.soldOut, fields.contentSyncEnabled]
   );
 }
 
@@ -110,6 +129,14 @@ async function syncOneProduct(wc: WoocommerceProduct, stats: WoocommerceSyncStat
   // product gets touched while non-"publish" (see stockQuantityFor: that
   // forces stock to 0, i.e. "Uitverkocht", same as any other state change).
   if (!existing && wc.status !== "publish") {
+    stats.skipped++;
+    return;
+  }
+
+  // Never create a new product from a WooCommerce listing older than the
+  // import cutoff (see config.ts's getImportCutoffDate) — see that
+  // function's comment for why.
+  if (!existing && new Date(wc.date_created_gmt + "Z") < getImportCutoffDate()) {
     stats.skipped++;
     return;
   }
@@ -135,13 +162,13 @@ async function syncOneProduct(wc: WoocommerceProduct, stats: WoocommerceSyncStat
       // auto-sync could fire first.
       metafields: [{ namespace: WOOCOMMERCE_SOURCE_NAMESPACE, key: WOOCOMMERCE_SOURCE_KEY, value: WOOCOMMERCE_SOURCE_VALUE, type: "single_line_text_field" }],
     });
-    await saveLink(wc.id, String(created.id), { descriptionHash, imagesHash, stockQuantity, wcStatus: wc.status, soldOut: stockQuantity === 0 });
+    await saveLink(wc.id, String(created.id), { descriptionHash, imagesHash, stockQuantity, wcStatus: wc.status, soldOut: stockQuantity === 0, contentSyncEnabled: true });
     await logSync({ shopifyProductId: String(created.id), action: "woocommerce_product_created", message: `Aangemaakt vanuit WooCommerce #${wc.id} "${wc.name}"` });
     stats.created++;
     return;
   }
 
-  const contentChanged = existing.last_description_hash !== descriptionHash || existing.last_images_hash !== imagesHash;
+  const contentChanged = existing.content_sync_enabled && (existing.last_description_hash !== descriptionHash || existing.last_images_hash !== imagesHash);
   const stockChanged = existing.last_stock_quantity !== stockQuantity;
   if (!contentChanged && !stockChanged && existing.last_wc_status === wc.status) {
     stats.skipped++;
@@ -159,7 +186,19 @@ async function syncOneProduct(wc: WoocommerceProduct, stats: WoocommerceSyncStat
     const variant = product.variants[0];
     if (variant?.inventory_item_id) await setInventoryQuantity(variant.inventory_item_id, stockQuantity);
   }
-  await saveLink(wc.id, existing.shopify_product_id, { descriptionHash, imagesHash, stockQuantity, wcStatus: wc.status, soldOut: stockQuantity === 0 });
+  // Backfilled links (content_sync_enabled=false) never get their stored
+  // description/images hash updated either — there's nothing to compare
+  // against next time since contentChanged short-circuits to false above
+  // regardless, and leaving the original (null) hashes alone keeps that
+  // obvious in the data rather than quietly looking like a real hash match.
+  await saveLink(wc.id, existing.shopify_product_id, {
+    descriptionHash: existing.content_sync_enabled ? descriptionHash : existing.last_description_hash ?? "",
+    imagesHash: existing.content_sync_enabled ? imagesHash : existing.last_images_hash ?? "",
+    stockQuantity,
+    wcStatus: wc.status,
+    soldOut: stockQuantity === 0,
+    contentSyncEnabled: existing.content_sync_enabled,
+  });
   await logSync({ shopifyProductId: existing.shopify_product_id, action: "woocommerce_product_updated", message: `Bijgewerkt vanuit WooCommerce #${wc.id} "${wc.name}"` });
   stats.updated++;
 }
@@ -180,6 +219,7 @@ async function markOrphanedLinksSoldOut(seenWcIds: Set<number>, stats: Woocommer
         stockQuantity: 0,
         wcStatus: link.last_wc_status ?? "unknown",
         soldOut: true,
+        contentSyncEnabled: link.content_sync_enabled,
       });
       await logSync({ shopifyProductId: link.shopify_product_id, action: "woocommerce_product_sold_out", message: `WooCommerce #${wcId} niet langer gevonden — op uitverkocht gezet` });
       stats.soldOut++;
