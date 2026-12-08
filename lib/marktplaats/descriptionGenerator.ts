@@ -59,7 +59,7 @@ export function generateMarktplaatsDescription(
   }
 
   sections.push("Alle foto's zijn van het daadwerkelijke apparaat.", "");
-  sections.push(standardMarktplaatsFooter(template.productType));
+  sections.push(standardMarktplaatsFooter());
 
   return sections.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
@@ -67,8 +67,15 @@ export function generateMarktplaatsDescription(
 /**
  * Vaste tekst die Twan per expliciete instructie (2026-12-02) standaard
  * onderaan ELKE Marktplaats-advertentie wil — nooit op de Shopify
- * productpagina zelf. Letterlijke tekst, alleen "iPhone" vervangen door het
- * echte producttype (geldt net zo goed voor een MacBook/iPad-advertentie).
+ * productpagina zelf. Letterlijke tekst voor elk producttype gelijk.
+ *
+ * Had tot 2026-12-08 een eigen "Over dit product: Gedetailleerde
+ * productbeschrijving"-blok met vier bullets (origineel/onderdelen,
+ * batterijcapaciteit, cosmetische staat, garantie/doos) — dat was Twans
+ * eigen voorbeeldtekst, letterlijk blijven staan i.p.v. per product
+ * ingevuld, en dupliceerde zo altijd met verkeerde waarden de echte
+ * Specificaties/Uiterlijke staat hierboven én Twans eigen Shopify-
+ * productbeschrijving (shopifyBodyHtml). Verwijderd, niet vervangen.
  *
  * Vetgedrukt als `<b>tekst</b>` (HTML), niet Markdown `**tekst**` — een
  * live testpost (2026-12-02, ad 9951972) bevestigde dat GoedGeplaatst de
@@ -77,17 +84,9 @@ export function generateMarktplaatsDescription(
  * opmaak. Dezelfde test liet ook zien dat een emoji (🔎) corrupt aankomt
  * (letterlijk "🔎" in de omschrijving) — daarom geen emoji hier.
  */
-function standardMarktplaatsFooter(productType: string): string {
+function standardMarktplaatsFooter(): string {
   return [
     "<b>Vaste prijs!</b> Lager bieden heeft geen zin.",
-    "",
-    "Over dit product:",
-    "Gedetailleerde productbeschrijving:",
-    "",
-    `• Origineel premium pre-owned ${productType}: niet refurbished en geen onderdelen vervangen`,
-    "• 100% batterijcapaciteit! (slechts 110x opgeladen)",
-    "• Licht gebruikte staat, enkel krasje op het cameraglas (beïnvloedt niet de camerakwaliteit), enkele minimale krasjes op het scherm, nauwelijks te zien als het scherm aan staat en sporen rond de behuizing een enkele schram (zie uitgebreide fotoreportage)",
-    "• Incl. 12 maanden garantie, doos en oplaadkabel",
     "",
     "<b>Productspecificaties</b>",
     "Zie voor uitgebreide specificaties de Apple-website onder iPhone, iPad of Apple Watch vergelijken of neem contact met ons op.",
