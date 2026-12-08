@@ -7,7 +7,7 @@ import {
   applyTemplateDefaults,
 } from "../../../lib/templates/quickProduct";
 import { ProductForm } from "../../shared/ProductForm.jsx";
-import { callBackend, uploadImages, getIdToken, BACKEND_URL } from "../../shared/api.js";
+import { callBackend, uploadImages, getIdToken, toNumericId, BACKEND_URL } from "../../shared/api.js";
 
 import { PhotoSelection } from "../../shared/PhotoSelection.jsx";
 import { ProductReview } from "../../shared/ProductReview.jsx";
@@ -106,6 +106,65 @@ function QuickCreateAction() {
   const reviewingRef = useRef(null);
   const [market, setMarket] = useState({ loading: false });
   const [draftStatus, setDraftStatus] = useState("");
+
+  // "Neem over van bestaand product" — Twan dupliceerde voorheen een oud
+  // Shopify-product rechtstreeks (via Shopify's eigen "Dupliceren"-knop) om
+  // een nieuw toestel snel te vullen, maar dat gaat om onze eigen validatie
+  // heen (geen verplichte-veldencontrole, geen dropdown-afdwinging) — zo
+  // ontstonden ontbrekende Chip/RAM en een foute conditiewaarde op meerdere
+  // producten. Dit haalt in plaats daarvan de velden van een gekozen
+  // bestaand product op via de bestaande, read-only /api/shopify/quick-
+  // product-route en vult ze hier in — dus het gaat gewoon weer door de
+  // normale "Controleer product"-validatie heen vóór er iets wordt
+  // aangemaakt. Foto's worden bewust NOOIT overgenomen (nieuw fysiek
+  // toestel = nieuwe foto's).
+  const [copyBusy, setCopyBusy] = useState(false);
+  const [copyStatus, setCopyStatus] = useState("");
+
+  async function copyFromExistingProduct() {
+    if (submittingRef.current || reviewingRef.current || copyBusy) return;
+    setCopyStatus("");
+    let selected;
+    try {
+      selected = await shopify.resourcePicker({ type: "product", action: "select", multiple: false });
+    } catch {
+      return; // gebruiker annuleerde de picker
+    }
+    const picked = Array.isArray(selected) ? selected[0] : selected;
+    if (!picked || !picked.id) return;
+
+    setCopyBusy(true);
+    setCopyStatus("Bezig met ophalen…");
+    try {
+      const token = await getIdToken();
+      if (!token) {
+        setCopyStatus("Kon geen Shopify-sessietoken ophalen. Probeer het opnieuw.");
+        return;
+      }
+      const res = await callBackend(`/api/shopify/quick-product?id=${toNumericId(picked.id)}`, {
+        method: "GET",
+        token,
+      });
+      if (!res.ok) {
+        setCopyStatus(`Kon dit product niet overnemen: ${res.error}`);
+        return;
+      }
+      const { productType: sourceType, values: sourceValues } = res.data;
+      if (!listProductTypes().includes(sourceType)) {
+        setCopyStatus(`"${res.data.title}" heeft geen herkend iSelect-producttype — niets overgenomen.`);
+        return;
+      }
+      setProductType(sourceType);
+      setValues({ ...sourceValues });
+      setIssues({});
+      setFormError("");
+      setCopyStatus(`Velden overgenomen van "${res.data.title}". Controleer en pas aan waar nodig (foto's zijn niet overgenomen).`);
+    } catch {
+      setCopyStatus("Het overnemen is mislukt. Probeer het opnieuw.");
+    } finally {
+      setCopyBusy(false);
+    }
+  }
 
   // Foto's die de gebruiker vóór het aanmaken rechtstreeks in dit scherm
   // kiest (los van de "Haal info op via AI-foto"-omweg) — pas na het
@@ -392,6 +451,12 @@ function QuickCreateAction() {
             onChange={handleValueChange}
             aiShortcut={
               <s-stack direction="block" gap="base">
+                <s-stack direction="inline" gap="base" alignItems="center">
+                  <s-button variant="tertiary" loading={copyBusy} disabled={copyBusy} onClick={copyFromExistingProduct}>
+                    📋 Neem over van bestaand product
+                  </s-button>
+                  {copyStatus ? <s-text tone="subdued">{copyStatus}</s-text> : null}
+                </s-stack>
                 <s-stack direction="inline" gap="base" alignItems="center">
                   <s-link
                     href={`${BACKEND_URL}/admin/quick-create?productType=${encodeURIComponent(productType)}&draftId=${draftId}`}
