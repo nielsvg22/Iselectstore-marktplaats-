@@ -1,0 +1,50 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { query } from "@/lib/db";
+import { goedgeplaatstRequest } from "@/lib/goedgeplaatst/client";
+import { syncConceptTitle } from "@/lib/goedgeplaatst/service";
+
+vi.mock("@/lib/db", () => ({ query: vi.fn() }));
+vi.mock("@/lib/goedgeplaatst/client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/goedgeplaatst/client")>(),
+  goedgeplaatstRequest: vi.fn(),
+}));
+vi.mock("@/lib/goedgeplaatst/config", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/goedgeplaatst/config")>(),
+  getGoedgeplaatstConfig: () => ({ userId: 7, environment: "production" }),
+  isGoedgeplaatstMockMode: () => false,
+}));
+
+const copy = { id: 123, title: "Nieuwe titel voor de kopie", created_at: "2026-12-08T22:26:00+01:00" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+it("changes only the existing concept title and ignores identical or older updates", async () => {
+  vi.mocked(query).mockResolvedValue([{ goedgeplaatst_ad_id: "42", concept_status: "concept", mock: false }]);
+  vi.mocked(goedgeplaatstRequest).mockResolvedValueOnce([{ adId: 42, status: "concept", title: "Oude titel" }]);
+
+  await syncConceptTitle({ ...copy, updated_at: "2026-12-08T22:28:00+01:00" });
+  await syncConceptTitle({ ...copy, updated_at: "2026-12-08T22:29:00+01:00" });
+  await syncConceptTitle({ ...copy, title: "Oude titel", updated_at: "2026-12-08T22:27:00+01:00" });
+
+  expect(goedgeplaatstRequest).toHaveBeenCalledTimes(2);
+  expect(goedgeplaatstRequest).toHaveBeenNthCalledWith(2, "PATCH", "ads/42", { userId: 7, title: copy.title });
+});
+
+it("leaves a published ad untouched", async () => {
+  vi.mocked(query).mockResolvedValue([{ goedgeplaatst_ad_id: "43", concept_status: "concept", mock: false }]);
+  vi.mocked(goedgeplaatstRequest).mockResolvedValueOnce([{ adId: 43, status: "active", title: "Openbare titel" }]);
+
+  await syncConceptTitle(copy);
+
+  expect(goedgeplaatstRequest).toHaveBeenCalledTimes(1);
+  expect(goedgeplaatstRequest).toHaveBeenCalledWith("GET", "ads/?adId=43&userId=7");
+});
+
+it("keeps the existing cutoff in place", async () => {
+  await syncConceptTitle({ ...copy, created_at: "2026-12-08T22:24:59+01:00" });
+
+  expect(query).not.toHaveBeenCalled();
+  expect(goedgeplaatstRequest).not.toHaveBeenCalled();
+});

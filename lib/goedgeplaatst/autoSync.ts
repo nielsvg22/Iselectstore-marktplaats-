@@ -1,7 +1,7 @@
 import type { ShopifyListingData } from "../shopify/client";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
-import { createConceptAd, publishAdToMarktplaats } from "./service";
+import { createConceptAd, publishAdToMarktplaats, syncConceptTitle } from "./service";
 import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
 
@@ -25,16 +25,14 @@ async function withProductLock<T>(shopifyProductId: string, fn: () => Promise<T>
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  productLocks.set(
-    shopifyProductId,
-    previous.then(() => gate)
-  );
+  const queued = previous.then(() => gate);
+  productLocks.set(shopifyProductId, queued);
   await previous;
   try {
     return await fn();
   } finally {
     release();
-    if (productLocks.get(shopifyProductId) === previous.then(() => gate)) {
+    if (productLocks.get(shopifyProductId) === queued) {
       productLocks.delete(shopifyProductId);
     }
   }
@@ -89,6 +87,18 @@ interface AutoSyncOptions {
  */
 export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: AutoSyncOptions): Promise<void> {
   return withProductLock(shopifyProductId, () => runAutoCreateGoedgeplaatstConceptAd(shopifyProductId, options));
+}
+
+export async function autoSyncGoedgeplaatstTitle(product: ShopifyListingData["product"]): Promise<void> {
+  await withProductLock(String(product.id), () => syncConceptTitle(product)).catch((error: unknown) =>
+    logGoedgeplaatstSync({
+      linkKey: `shopify:${product.id}`,
+      shopifyProductId: String(product.id),
+      action: "sync_concept_title",
+      result: "error",
+      message: error instanceof Error ? error.message : String(error),
+    })
+  );
 }
 
 async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: AutoSyncOptions): Promise<void> {

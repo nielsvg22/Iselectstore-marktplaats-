@@ -182,7 +182,7 @@ function summarizeErrors(errors: unknown): string {
   return "GoedGeplaatst meldde een fout zonder details.";
 }
 
-export async function goedgeplaatstRequest<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+export async function goedgeplaatstRequest<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   const envelope = await requestOnce<T>(method, path, body);
   return envelope.data;
 }

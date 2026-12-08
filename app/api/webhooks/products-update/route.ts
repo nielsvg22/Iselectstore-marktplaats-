@@ -23,7 +23,7 @@ import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocomme
 import { logSync } from "@/lib/logging";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
 import { checkProductObjectAndNotify } from "@/services/inventory/notificationService";
-import { autoCreateGoedgeplaatstConceptAd } from "@/lib/goedgeplaatst/autoSync";
+import { autoCreateGoedgeplaatstConceptAd, autoSyncGoedgeplaatstTitle } from "@/lib/goedgeplaatst/autoSync";
 import { getLinkForShopifyProduct } from "@/lib/goedgeplaatst/service";
 import { autoPostProductToInstagram } from "@/lib/instagram/autoSync";
 import { autoPostProductToTiktok } from "@/lib/tiktok/autoSync";
@@ -155,6 +155,10 @@ export async function POST(req: NextRequest) {
       } else if (watermarkResult && watermarkResult.processed > 0) {
         autoCreateGoedgeplaatstConceptAd(productId, { forceImageResync: true }).catch(() => {
           /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
+        });
+      } else {
+        autoSyncGoedgeplaatstTitle(product).catch(() => {
+          /* autoSyncGoedgeplaatstTitle already logs its own failures */
         });
       }
 

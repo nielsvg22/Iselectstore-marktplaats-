@@ -19,7 +19,7 @@ import {
   GoedgeplaatstUser,
 } from "./types";
 import { MOCK_CATEGORY_GROUPS, MOCK_USER, buildMockAd, buildMockStatus, generateMockAdId, getMockCategoryAttributes } from "./mock";
-import { AdMappingResult, ManualAdInput, ManualAttributeOverrides, buildAdPayloadFromShopifyPreview, buildManualAdPayload } from "./mapper";
+import { AdMappingResult, ManualAdInput, ManualAttributeOverrides, buildAdPayloadFromShopifyPreview, buildManualAdPayload, formatGoedgeplaatstTitle } from "./mapper";
 import { ProductPreview } from "../marktplaats/orchestrator";
 import { logGoedgeplaatstSync } from "./logging";
 
@@ -233,6 +233,54 @@ async function upsertLink(params: {
 }
 
 const SHOPIFY_PRODUCT_CREATED_AT_CUTOFF = Date.parse("2026-12-08T22:25:00+01:00");
+
+// Remember the most recently confirmed title for active webhook traffic.
+// After a restart or eviction, the next update checks the remote concept.
+const confirmedConceptTitles = new Map<number, { title: string; updatedAt: number }>();
+
+export async function syncConceptTitle(product: { id: number; title: string; created_at?: string; updated_at?: string }): Promise<void> {
+  const createdAt = Date.parse(product.created_at ?? "");
+  if (!Number.isFinite(createdAt) || createdAt < SHOPIFY_PRODUCT_CREATED_AT_CUTOFF) return;
+
+  const config = getGoedgeplaatstConfig();
+  if (isGoedgeplaatstMockMode() || !config.userId) return;
+
+  const linkKey = `shopify:${product.id}`;
+  const link = await getExistingLink(linkKey, config.environment);
+  const adId = Number(link?.goedgeplaatst_ad_id);
+  if (!link || link.mock || link.concept_status !== "concept" || !Number.isSafeInteger(adId) || adId <= 0) return;
+
+  const title = formatGoedgeplaatstTitle(product.title);
+  if (title.length < 5) return;
+  const updatedAt = Date.parse(product.updated_at ?? "") || 0;
+  const cached = confirmedConceptTitles.get(adId);
+  if (cached && updatedAt < cached.updatedAt) return;
+
+  if (cached?.title !== title) {
+    const ads = await goedgeplaatstRequest<GoedgeplaatstAd[]>("GET", `ads/?adId=${adId}&userId=${config.userId}`);
+    const ad = ads.find((candidate) => candidate.adId === adId);
+    if (!ad || ad.status !== "concept") return;
+    if (ad.title !== title) {
+      await goedgeplaatstRequest("PATCH", `ads/${adId}`, { userId: config.userId, title });
+      await logGoedgeplaatstSync({
+        linkKey,
+        shopifyProductId: String(product.id),
+        goedgeplaatstAdId: adId,
+        action: "sync_concept_title",
+        apiOperation: "PATCH /ads/",
+        result: "ok",
+      });
+    }
+  }
+
+  confirmedConceptTitles.delete(adId);
+  confirmedConceptTitles.set(adId, { title, updatedAt });
+  if (confirmedConceptTitles.size > 500) {
+    const oldest = confirmedConceptTitles.keys().next().value;
+    if (oldest !== undefined) confirmedConceptTitles.delete(oldest);
+  }
+}
+
 
 /**
  * Creates a GoedGeplaatst concept advertisement (POST /ads/, status=concept

@@ -18,6 +18,11 @@ function currentAdStatus(): "concept" | "active" {
   return getGoedgeplaatstConfig().allowPublish ? "active" : "concept";
 }
 
+export function formatGoedgeplaatstTitle(title: string): string {
+  const characters = [...title.trim()];
+  return characters.length <= 60 ? characters.join("") : characters.slice(0, 59).join("").trimEnd() + "…";
+}
+
 export interface ManualAdInput {
   title: string;
   description: string;
@@ -290,17 +295,12 @@ export function buildAdPayloadFromShopifyPreview(params: {
   const numericIdMatch = preview.shopifyProductId.match(/(\d+)\s*$/);
   const externalAdId = numericIdMatch ? Number(numericIdMatch[1]) : undefined;
 
-  const titleCharacters = [...preview.goedgeplaatstTitle];
-  const title = titleCharacters.length <= 60
-    ? preview.goedgeplaatstTitle
-    : titleCharacters.slice(0, 59).join("").trimEnd() + "…";
-
   const payload: GoedgeplaatstCreateAdInput = {
     userId,
     status,
     externalAdId,
     type: "supply",
-    title,
+    title: formatGoedgeplaatstTitle(preview.goedgeplaatstTitle),
     description: preview.marktplaatsDescription,
     categoryId,
     attributes: [
