@@ -88,7 +88,8 @@ export interface GoedgeplaatstAd {
   description: string;
   categoryId: number;
   categoryDescription?: string;
-  attributes?: GoedgeplaatstAttributeGroup[];
+  attributes?: Array<Omit<GoedgeplaatstAttributeGroup, "values"> & { values?: GoedgeplaatstAttributeValue[]; attributes?: GoedgeplaatstAttributeValue[] }>;
+  price?: Omit<GoedgeplaatstPriceInput, "retail"> & { retailPrice?: number };
   /** Read-only response field for the write field `price.retail` — see GoedgeplaatstPriceInput. */
   prices?: { model: GoedgeplaatstPriceModel; price?: number; minimumBid?: number; shippingCosts?: number; retailPrice?: number };
   images?: { adImageId?: number; url?: string; thumbnail?: string }[];

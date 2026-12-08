@@ -262,13 +262,37 @@ export async function syncConceptTitle(product: { id: number; title: string; cre
     const ad = ads.find((candidate) => candidate.adId === adId);
     if (!ad || ad.status !== "concept") return;
     if (ad.title !== title) {
-      await goedgeplaatstRequest("PATCH", `ads/${adId}`, { userId: config.userId, title });
+      if (!ad.price) throw new GoedgeplaatstConfigError("GoedGeplaatst gaf de bestaande advertentieprijs niet terug.");
+      const { retailPrice, ...price } = ad.price;
+      // The PATCH endpoint ignores title. PUT requires the ad ID and a
+      // complete core payload, so retain values from the remote concept.
+      await goedgeplaatstRequest("PUT", `ads/${adId}`, {
+        adId,
+        userId: config.userId,
+        externalAdId: ad.externalAdId ?? undefined,
+        status: "concept",
+        type: ad.type,
+        title,
+        description: ad.description,
+        categoryId: ad.categoryId,
+        contactId: ad.contactId ?? undefined,
+        folderId: ad.folderId ?? undefined,
+        imagetext: ad.imagetext ?? undefined,
+        url: ad.url ?? undefined,
+        misc: ad.misc ?? undefined,
+        price: { ...price, retail: retailPrice || undefined },
+        attributes: ad.attributes?.map(({ portal, locale, attributes, values }) => ({
+          portal,
+          locale,
+          values: (attributes ?? values ?? []).map(({ key, value }) => ({ key, value })),
+        })),
+      });
       await logGoedgeplaatstSync({
         linkKey,
         shopifyProductId: String(product.id),
         goedgeplaatstAdId: adId,
         action: "sync_concept_title",
-        apiOperation: "PATCH /ads/",
+        apiOperation: "PUT /ads/",
         result: "ok",
       });
     }
@@ -381,7 +405,7 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
       // call; POST stays for the real first-time-creation path.
       const existingAdId = params.force && hasSucceededBefore ? Number(existing!.goedgeplaatst_ad_id) : null;
       const ad = existingAdId
-        ? await goedgeplaatstRequest<GoedgeplaatstAd>("PUT", `ads/${existingAdId}`, mapping.payload)
+        ? await goedgeplaatstRequest<GoedgeplaatstAd>("PUT", `ads/${existingAdId}`, { ...mapping.payload, adId: existingAdId })
         : await goedgeplaatstRequest<GoedgeplaatstAd>("POST", "ads/", mapping.payload);
       adId = ad.adId ?? existingAdId!;
     } catch (err) {

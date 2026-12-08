@@ -22,14 +22,31 @@ beforeEach(() => {
 
 it("changes only the existing concept title and ignores identical or older updates", async () => {
   vi.mocked(query).mockResolvedValue([{ goedgeplaatst_ad_id: "42", concept_status: "concept", mock: false }]);
-  vi.mocked(goedgeplaatstRequest).mockResolvedValueOnce([{ adId: 42, status: "concept", title: "Oude titel" }]);
+  vi.mocked(goedgeplaatstRequest).mockResolvedValueOnce([{
+    adId: 42,
+    status: "concept",
+    title: "Oude titel",
+    type: "supply",
+    description: "Bestaande omschrijving",
+    categoryId: 1737,
+    price: { model: "fixed", price: 77900, retailPrice: 89900 },
+    attributes: [{ portal: "marktplaats", locale: "nl_NL", attributes: [{ key: "condition", value: "used" }] }],
+  }]);
 
   await syncConceptTitle({ ...copy, updated_at: "2026-12-08T22:28:00+01:00" });
   await syncConceptTitle({ ...copy, updated_at: "2026-12-08T22:29:00+01:00" });
   await syncConceptTitle({ ...copy, title: "Oude titel", updated_at: "2026-12-08T22:27:00+01:00" });
 
   expect(goedgeplaatstRequest).toHaveBeenCalledTimes(2);
-  expect(goedgeplaatstRequest).toHaveBeenNthCalledWith(2, "PATCH", "ads/42", { userId: 7, title: copy.title });
+  expect(goedgeplaatstRequest).toHaveBeenNthCalledWith(2, "PUT", "ads/42", expect.objectContaining({
+    adId: 42,
+    userId: 7,
+    status: "concept",
+    title: copy.title,
+    description: "Bestaande omschrijving",
+    price: { model: "fixed", price: 77900, retail: 89900 },
+    attributes: [{ portal: "marktplaats", locale: "nl_NL", values: [{ key: "condition", value: "used" }] }],
+  }));
 });
 
 it("leaves a published ad untouched", async () => {
