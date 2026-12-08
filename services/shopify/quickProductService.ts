@@ -116,6 +116,14 @@ async function getProductOr404(productId: string): Promise<ShopifyProduct> {
     if (message.includes("404")) {
       throw new QuickProductError("Product niet gevonden.", 404);
     }
+    // shopifyFetchRaw's eigen retry/backoff (lib/shopify/client.ts) geeft
+    // het soms toch op als er op dat moment veel tegelijk naar de Shopify
+    // API gaat (bv. een stuwmeer aan webhook-herleveringen) — dat verdient
+    // een duidelijke "probeer het zo opnieuw"-melding i.p.v. de generieke
+    // "kon niet worden geladen", die klinkt als een permanente fout.
+    if (message.includes("429")) {
+      throw new QuickProductError("Shopify is op dit moment druk bezig (snelheidslimiet) — probeer het over een paar seconden opnieuw.", 503);
+    }
     throw new QuickProductError("Het product kon niet worden geladen.", 502);
   }
 }

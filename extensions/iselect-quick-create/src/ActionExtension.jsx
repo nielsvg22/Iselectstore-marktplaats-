@@ -141,10 +141,16 @@ function QuickCreateAction() {
         setCopyStatus("Kon geen Shopify-sessietoken ophalen. Probeer het opnieuw.");
         return;
       }
-      const res = await callBackend(`/api/shopify/quick-product?id=${toNumericId(picked.id)}`, {
-        method: "GET",
-        token,
-      });
+      const sourceId = toNumericId(picked.id);
+      let res = await callBackend(`/api/shopify/quick-product?id=${sourceId}`, { method: "GET", token });
+      // Shopify's eigen snelheidslimiet (429) is meestal binnen een paar
+      // seconden weer voorbij — één automatische herpoging voorkomt dat
+      // Twan voor een puur tijdelijk probleem zelf opnieuw moet klikken.
+      if (!res.ok && res.status === 503) {
+        setCopyStatus("Shopify is even druk — automatisch opnieuw proberen…");
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+        res = await callBackend(`/api/shopify/quick-product?id=${sourceId}`, { method: "GET", token });
+      }
       if (!res.ok) {
         setCopyStatus(`Kon dit product niet overnemen: ${res.error}`);
         return;
