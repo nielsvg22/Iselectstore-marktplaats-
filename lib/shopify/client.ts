@@ -247,12 +247,27 @@ export async function setProductSeo(productId: string, seoTitle: string, seoDesc
 }
 
 /** Returns the structured fields (app-reserved `mkt` namespace) as a flat key/value map. */
+/**
+ * Reads structured field data for Marktplaats/GoedGeplaatst validation and
+ * mapping. Merges the app-reserved MKT_NAMESPACE (what Quick Create writes)
+ * with the storefront `custom` namespace (what spec-value.liquid reads, and
+ * the ONLY namespace a merchant can fill in directly via Shopify Admin's own
+ * metafield editor — app-reserved namespaces aren't editable there). This
+ * used to read MKT_NAMESPACE only, so a product created via Shopify's native
+ * "Nieuw product" form — where model/storage/color/condition can only ever
+ * land in `custom` — always looked like it was missing every required field,
+ * even with all of them visibly filled in in Admin. Confirmed live: GoedGe-
+ * plaatst's auto-concept-ad rejected such a product as "Ontbreekt: Model,
+ * Opslag (GB), Kleur, Conditie" despite all four being set under `custom`.
+ * `custom` wins on overlap, matching the theme's own existing precedence.
+ */
 export async function getStructuredFields(productId: string): Promise<Record<string, string>> {
-  const metafields = await getProductMetafields(productId);
+  const [mktFields, customFields] = await Promise.all([getProductMetafields(productId), getCustomFields(productId)]);
   const out: Record<string, string> = {};
-  for (const m of metafields) {
+  for (const m of mktFields) {
     out[m.key] = String(m.value);
   }
+  Object.assign(out, customFields);
   return out;
 }
 
