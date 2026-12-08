@@ -37,6 +37,60 @@ const NOVNC_WS_PORT = parseInt(process.env.MARKTPLAATS_NOVNC_WS_PORT || "6080", 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
+/**
+ * Starts the recurring BestBuyPhone.nl -> iSelectStore.nl sync
+ * (lib/woocommerce/sync.ts) by self-calling its own already-admin-password-
+ * protected API route (app/api/woocommerce/sync) on an interval.
+ *
+ * Deliberately NOT using Next's instrumentation.ts hook (tried first):
+ * Next 14.2 compiles instrumentation.ts for BOTH the nodejs AND edge
+ * runtimes regardless of a `NEXT_RUNTIME === "nodejs"` guard inside
+ * register() (webpack still needs to resolve/bundle a dynamic import's
+ * target for both compilation targets even if it's never executed on
+ * edge) — pg's real Node dependencies (fs/path/stream/readline) don't
+ * exist in the edge bundle, so the production build failed outright.
+ * This file is never webpack-bundled at all (plain CommonJS run directly
+ * by `node server.js`, see the header comment above), so a plain
+ * self-fetch + setInterval here has no such problem, and this file is
+ * already the established place for "stuff the Coolify/Docker deployment
+ * specifically needs that Vercel's serverless functions can't do".
+ */
+function startWoocommerceScheduler(serverPort) {
+  if (!process.env.WOOCOMMERCE_CONSUMER_KEY || !process.env.WOOCOMMERCE_CONSUMER_SECRET) {
+    console.log("[woocommerce] WOOCOMMERCE_CONSUMER_KEY/SECRET not set — sync scheduler not started.");
+    return;
+  }
+  if (!process.env.ADMIN_PANEL_PASSWORD) {
+    console.log("[woocommerce] ADMIN_PANEL_PASSWORD not set — sync scheduler not started.");
+    return;
+  }
+  const intervalMs = Number(process.env.WOOCOMMERCE_SYNC_INTERVAL_MINUTES || 30) * 60 * 1000;
+  console.log(`[woocommerce] sync scheduler started — every ${intervalMs / 60000} min`);
+
+  let running = false;
+  const run = async () => {
+    if (running) return; // a run overlapping its own next tick would double-process the same WooCommerce page
+    running = true;
+    try {
+      const res = await fetch(`http://127.0.0.1:${serverPort}/api/woocommerce/sync`, {
+        method: "POST",
+        headers: { "x-admin-password": process.env.ADMIN_PANEL_PASSWORD },
+      });
+      const body = await res.json().catch(() => ({}));
+      console.log("[woocommerce] sync run finished:", res.status, body);
+    } catch (err) {
+      console.error("[woocommerce] sync run failed:", err.message);
+    } finally {
+      running = false;
+    }
+  };
+
+  // First run shortly after boot (not immediately — let Next finish
+  // settling its own request handler), then on the regular interval.
+  setTimeout(run, 30_000);
+  setInterval(run, intervalMs);
+}
+
 app
   .prepare()
   .then(() => {
@@ -56,6 +110,7 @@ app
     server.listen(port, () => {
       // eslint-disable-next-line no-console
       console.log(`> Ready on http://${hostname}:${port}`);
+      startWoocommerceScheduler(port);
     });
   })
   .catch((err) => {

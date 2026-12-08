@@ -11,6 +11,7 @@ import { autoPostProductToInstagram } from "@/lib/instagram/autoSync";
 import { autoPostProductToTiktok } from "@/lib/tiktok/autoSync";
 import { autoPostProductToFacebook } from "@/lib/facebook/autoSync";
 import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
+import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -32,6 +33,13 @@ export async function POST(req: NextRequest) {
 
   const productId = String(payload.id);
   const product = await getProduct(productId);
+
+  // Imported via lib/woocommerce/sync.ts (BestBuyPhone.nl one-way sync) —
+  // explicitly excluded from GoedGeplaatst/Instagram/TikTok/Facebook
+  // auto-publish (see that module's own header comment); every other
+  // automation below (SEO, lifecycle, condition, watermarking, restock
+  // notifications) still runs the same as for any other product.
+  const isWoocommerceImport = (await getCustomFields(productId).catch((): Record<string, string> => ({})))[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
 
   if (!product.metafields_global_title_tag || !product.metafields_global_description_tag) {
     const price = product.variants?.[0]?.price;
@@ -95,16 +103,18 @@ export async function POST(req: NextRequest) {
     // Shopify retry the delivery — stacking MORE of this same work on top
     // and tipping the account over its 2-req/s Admin API rate limit
     // (confirmed live: 429 "Exceeded 2 calls per second").
-    autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
-      /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
-    });
+    if (!isWoocommerceImport) {
+      autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
+        /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
+      });
+    }
 
     // Third/fourth/fifth channels — Instagram, TikTok, Facebook auto-posting.
     // Gated on SOCIAL_AUTO_POST_ENABLED (default true) so these can be
     // switched off temporarily — e.g. while isolating a GoedGeplaatst-only
     // test — without touching the GoedGeplaatst/inventory/lifecycle logic
     // above, which always keeps running regardless of this flag.
-    if (process.env.SOCIAL_AUTO_POST_ENABLED !== "false") {
+    if (!isWoocommerceImport && process.env.SOCIAL_AUTO_POST_ENABLED !== "false") {
       // Auto-posts the product to Instagram. Currently points at a separate
       // TEST Instagram account (see lib/instagram/config.ts's
       // INSTAGRAM_ENVIRONMENT) until that's deliberately switched to the

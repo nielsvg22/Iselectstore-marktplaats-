@@ -43,6 +43,8 @@ export interface ShopifyVariant {
    * has no barcode set for this variant.
    */
   barcode: string | null;
+  /** Needed for setInventoryQuantity() — REST's product-update endpoint has no "just set the stock" field, only this location-scoped inventory_levels/set.json call does. Already present in Shopify's raw REST response, just not previously typed here. Optional: existing test fixtures construct partial variant objects without it. */
+  inventory_item_id?: number;
 }
 
 export interface ShopifyProduct {
@@ -183,6 +185,34 @@ export async function updateProduct(productId: string, product: Record<string, u
 /** Shared by the products/create and products/update webhooks — a product is only worth acting on once it's actually sellable. */
 export function hasPositiveInventory(product: { variants: { inventory_management: string | null; inventory_quantity: number }[] }): boolean {
   return product.variants.some((v) => v.inventory_management && v.inventory_quantity > 0);
+}
+
+let cachedPrimaryLocationId: number | null = null;
+
+/** The shop's primary fulfillment location — needed for inventory_levels/set.json (REST has no per-variant "just set the stock" endpoint; it's always location-scoped). Cached for the process lifetime — a shop practically never changes its primary location. */
+export async function getPrimaryLocationId(): Promise<number> {
+  if (cachedPrimaryLocationId !== null) return cachedPrimaryLocationId;
+  const data = await shopifyFetch("/locations.json");
+  const locations = data.locations as { id: number; active: boolean; legacy?: boolean }[];
+  const primary = locations.find((l) => l.active) ?? locations[0];
+  if (!primary) throw new Error("Geen enkele Shopify-locatie gevonden — kan voorraad niet instellen.");
+  cachedPrimaryLocationId = primary.id;
+  return primary.id;
+}
+
+/**
+ * Sets the ABSOLUTE stock level for one variant at the shop's primary
+ * location. Unlike product create (where variants[0].inventory_quantity on
+ * the initial POST works fine), REST's product UPDATE endpoint silently
+ * ignores inventory_quantity — stock changes after creation always need
+ * this separate, location-scoped endpoint.
+ */
+export async function setInventoryQuantity(inventoryItemId: number, quantity: number): Promise<void> {
+  const locationId = await getPrimaryLocationId();
+  await shopifyFetch("/inventory_levels/set.json", {
+    method: "POST",
+    body: JSON.stringify({ location_id: locationId, inventory_item_id: inventoryItemId, available: Math.max(0, quantity) }),
+  });
 }
 
 /**

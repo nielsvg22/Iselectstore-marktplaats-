@@ -18,7 +18,8 @@ import { getSoldImageState, markPending, markRestoring } from "@/lib/soldImage/s
 import { getSoldImageSettings } from "@/lib/soldImage/settingsService";
 import { processProductNow } from "@/lib/soldImage/soldImageService";
 import { watermarkProductImages } from "@/lib/watermark/watermarkService";
-import { getProduct, hasPositiveInventory } from "@/lib/shopify/client";
+import { getProduct, hasPositiveInventory, getCustomFields } from "@/lib/shopify/client";
+import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 import { logSync } from "@/lib/logging";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
 import { checkProductObjectAndNotify } from "@/services/inventory/notificationService";
@@ -49,6 +50,13 @@ export async function POST(req: NextRequest) {
 
   const productId = String(payload.id);
   const [product, existing] = await Promise.all([getProduct(productId), getSoldImageState(productId)]);
+
+  // Imported via lib/woocommerce/sync.ts (BestBuyPhone.nl one-way sync) —
+  // explicitly excluded from GoedGeplaatst/Instagram/TikTok/Facebook
+  // auto-publish, including on every re-sync update this webhook also
+  // fires for (see that module's own header comment). Every other
+  // automation below still runs the same as for any other product.
+  const isWoocommerceImport = (await getCustomFields(productId).catch((): Record<string, string> => ({})))[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
 
   if (isSoldOut(product)) {
     // Only schedule if this product isn't already pending/applied — markPending
@@ -130,41 +138,43 @@ export async function POST(req: NextRequest) {
     // response long enough to trigger Shopify's own webhook retry, stacking
     // duplicate work on top and tipping the account over its Admin API rate
     // limit (429 "Exceeded 2 calls per second").
-    if (!hasSucceededBefore) {
-      autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
-        /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
+    if (!isWoocommerceImport) {
+      if (!hasSucceededBefore) {
+        autoCreateGoedgeplaatstConceptAd(productId).catch(() => {
+          /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
+        });
+      } else if (watermarkResult && watermarkResult.processed > 0) {
+        autoCreateGoedgeplaatstConceptAd(productId, { forceImageResync: true }).catch(() => {
+          /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
+        });
+      }
+
+      // Covers the common create-then-add-photos flow: products-create fired
+      // with zero images (so autoPostProductToInstagram skipped), the photos
+      // landed in this update. Own idempotency guard (instagram_post table)
+      // means this is a cheap no-op on every later update once posted.
+      // Deliberately NOT awaited — see the matching comment in
+      // app/api/webhooks/products-create/route.ts for why (the function's
+      // own grace-period delay must not hold up this webhook response).
+      autoPostProductToInstagram(productId).catch(() => {
+        /* autoPostProductToInstagram already logs its own failures */
       });
-    } else if (watermarkResult && watermarkResult.processed > 0) {
-      autoCreateGoedgeplaatstConceptAd(productId, { forceImageResync: true }).catch(() => {
-        /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
+
+      // Same create-then-add-photos coverage as above, for TikTok — own
+      // idempotency guard (tiktok_post table) means this is a cheap no-op on
+      // every later update once posted. Also not awaited, same reason.
+      autoPostProductToTiktok(productId).catch(() => {
+        /* autoPostProductToTiktok already logs its own failures */
+      });
+
+      // Same create-then-add-photos coverage as above, for the Facebook
+      // Page — own idempotency guard (facebook_post table) means this is a
+      // cheap no-op on every later update once posted. Also not awaited,
+      // same reason.
+      autoPostProductToFacebook(productId).catch(() => {
+        /* autoPostProductToFacebook already logs its own failures */
       });
     }
-
-    // Covers the common create-then-add-photos flow: products-create fired
-    // with zero images (so autoPostProductToInstagram skipped), the photos
-    // landed in this update. Own idempotency guard (instagram_post table)
-    // means this is a cheap no-op on every later update once posted.
-    // Deliberately NOT awaited — see the matching comment in
-    // app/api/webhooks/products-create/route.ts for why (the function's
-    // own grace-period delay must not hold up this webhook response).
-    autoPostProductToInstagram(productId).catch(() => {
-      /* autoPostProductToInstagram already logs its own failures */
-    });
-
-    // Same create-then-add-photos coverage as above, for TikTok — own
-    // idempotency guard (tiktok_post table) means this is a cheap no-op on
-    // every later update once posted. Also not awaited, same reason.
-    autoPostProductToTiktok(productId).catch(() => {
-      /* autoPostProductToTiktok already logs its own failures */
-    });
-
-    // Same create-then-add-photos coverage as above, for the Facebook
-    // Page — own idempotency guard (facebook_post table) means this is a
-    // cheap no-op on every later update once posted. Also not awaited,
-    // same reason.
-    autoPostProductToFacebook(productId).catch(() => {
-      /* autoPostProductToFacebook already logs its own failures */
-    });
   }
 
   return NextResponse.json({ ok: true });
