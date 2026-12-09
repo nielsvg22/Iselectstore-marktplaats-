@@ -35,9 +35,10 @@ describe("Marktplaats description generator", () => {
   });
 
   it("shows a cosmetic highlight without the internal field label", () => {
-    const desc = generateMarktplaatsDescription(PRODUCT_TEMPLATES.iPad, { cosmetic_highlight: "Krasvrij" }, "iPad", null);
+    const desc = generateMarktplaatsDescription(PRODUCT_TEMPLATES.iPad, { cosmetic_highlight: "Krasvrij", condition: "Zeer nette staat" }, "iPad", null);
     expect(desc.split("\n")).toContain("- Krasvrij");
     expect(desc).not.toContain("Cosmetische highlight");
+    expect(desc).not.toContain("Zeer nette staat");
   });
 
   it("uses the custom description verbatim when set", () => {

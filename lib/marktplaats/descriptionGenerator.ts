@@ -54,6 +54,7 @@ export function generateMarktplaatsDescription(
   const specLines: string[] = [];
   for (const key of template.marktplaatsDescriptionFields) {
     if (key === "cosmetic_notes" || key === "accessories") continue; // handled separately below
+    if (key === "condition" && data.cosmetic_highlight?.trim()) continue;
     const value = data[key];
     if (!value || value.trim().length === 0) continue;
     const line = formatLine(key, value);
