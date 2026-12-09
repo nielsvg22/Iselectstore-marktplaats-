@@ -122,15 +122,20 @@ export async function getProductsDueForUnpublish(days = 28): Promise<LifecycleSt
 }
 
 /**
- * Unpublishes products that have been sold out for >= 28 days.
- * Does NOT delete products. Idempotent.
+ * Optional cleanup. By default, keep sold product URLs available for
+ * existing advertisement links and stock notifications.
  */
 export async function runCleanup(days = 28): Promise<{
   checked: number;
   unpublished: number;
   errors: number;
+  skipped?: boolean;
   details: { productId: string; ok: boolean; error?: string }[];
 }> {
+  if (process.env.CATALOG_AUTO_UNPUBLISH_ENABLED !== "true") {
+    return { checked: 0, unpublished: 0, errors: 0, skipped: true, details: [] };
+  }
+
   const due = await getProductsDueForUnpublish(days);
   const details: { productId: string; ok: boolean; error?: string }[] = [];
   let unpublished = 0;
