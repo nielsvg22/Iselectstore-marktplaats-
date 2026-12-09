@@ -31,11 +31,12 @@ const MARK_SIZE_FRACTION = 0.3; // of min(width, height)
 const MARK_EDGE_OFFSET_FRACTION = 0.22; // of the mark's own size — how far it hangs off the left/bottom edges
 const MARK_OPACITY = 0.12;
 const TEXT_COLOR = "rgba(250, 133, 140, 0.68)"; // brand coral, subdued
-// Was 0.026/14/44 — Twan expliciet gevraagd (2026-12-08) om de
-// "www.iselectstore.nl"-tekst iets groter te maken.
-const TEXT_SIZE_FRACTION = 0.034;
-const TEXT_MIN_SIZE = 18;
-const TEXT_MAX_SIZE = 56;
+// Was 0.026/14/44, toen 0.034/18/56 — Twan expliciet gevraagd (2026-12-09,
+// na een side-by-side voorbeeld op een echte 4284x4284 productfoto) om de
+// "www.iselectstore.nl"-tekst nog groter te maken ("foto 2" van 3 opties).
+const TEXT_SIZE_FRACTION = 0.05;
+const TEXT_MIN_SIZE = 24;
+const TEXT_MAX_SIZE = 110;
 const TEXT_BOTTOM_MARGIN_FRACTION = 0.045; // of image height, from baseline to bottom edge
 const TEXT_MIN_BOTTOM_MARGIN = 16;
 const TEXT_MAX_BOTTOM_MARGIN = 56;
