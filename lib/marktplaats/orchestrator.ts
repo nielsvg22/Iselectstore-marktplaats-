@@ -1,5 +1,5 @@
 import { getShopifyListingData, ShopifyListingData } from "../shopify/client";
-import { getTemplate } from "../templates/registry";
+import { getTemplate, listProductTypes } from "../templates/registry";
 import { ProductTemplate } from "../templates/types";
 import { getCategoryMapping } from "./categoryService";
 import { getAttributesForProductType } from "./attributeCache";
@@ -68,7 +68,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
 
   const template = getTemplate(product.product_type);
   if (!template) {
-    throw new Error(`Geen producttemplate gevonden voor Shopify product type "${product.product_type}". Ondersteund: iPhone, iPad, MacBook, iMac, Mac mini, Apple Watch.`);
+    throw new Error(`Geen producttemplate gevonden voor Shopify product type "${product.product_type}". Ondersteund: ${listProductTypes().join(", ")}.`);
   }
 
   // Fill in constant/sensible defaults (e.g. manufacturer info, "zonder

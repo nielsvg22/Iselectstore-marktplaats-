@@ -24,7 +24,16 @@ export async function getCategoryMapping(shopifyProductType: string): Promise<Ca
   }>("SELECT * FROM marktplaats_category_mapping WHERE shopify_product_type = $1", [shopifyProductType]);
 
   const row = rows[0];
-  if (!row) return null;
+  if (!row) {
+    // Selectable before the first Powerbank listing exists in our account.
+    return shopifyProductType === "Powerbank" ? {
+      shopifyProductType,
+      l1CategoryId: "820",
+      l1CategoryName: "Telecommunicatie",
+      l2CategoryId: "3040",
+      l2CategoryName: "Powerbanks",
+    } : null;
+  }
 
   return {
     shopifyProductType: row.shopify_product_type,

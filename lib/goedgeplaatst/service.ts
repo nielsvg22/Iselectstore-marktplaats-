@@ -24,6 +24,7 @@ import { MOCK_CATEGORY_GROUPS, MOCK_USER, buildMockAd, buildMockStatus, generate
 import { AdMappingResult, ManualAdInput, ManualAttributeOverrides, buildAdPayloadFromShopifyPreview, buildManualAdPayload, formatGoedgeplaatstTitle } from "./mapper";
 import { ProductPreview } from "../marktplaats/orchestrator";
 import { logGoedgeplaatstSync } from "./logging";
+import { POWERBANK_GOEDGEPLAATST_CATEGORY_ID } from "./categoryMap";
 
 export type ConnectionState = "verbonden" | "niet_verbonden" | "sleutel_ontbreekt" | "ip_niet_toegestaan" | "api_fout";
 
@@ -117,6 +118,18 @@ export async function listCategories(): Promise<CategoriesResult> {
   const body: Record<string, unknown> = { locale: ["nl_NL"] };
   if (config.userId) body.userId = config.userId;
   const groups = await goedgeplaatstRequest<GoedgeplaatstCategoryGroup[]>("POST", "categories/", body);
+  if (!groups.some((group) => group.categories.some((category) => category.categoryId === POWERBANK_GOEDGEPLAATST_CATEGORY_ID))) {
+    // The userId filter only returns categories already used by this account.
+    const extraGroups = await goedgeplaatstRequest<GoedgeplaatstCategoryGroup[]>("POST", "categories/", {
+      locale: ["nl_NL"],
+      categoryId: [POWERBANK_GOEDGEPLAATST_CATEGORY_ID],
+    });
+    for (const extra of extraGroups) {
+      const group = groups.find((candidate) => candidate.groupId === extra.groupId);
+      if (group) group.categories.push(...extra.categories);
+      else groups.push(extra);
+    }
+  }
   return { mock: false, groups };
 }
 

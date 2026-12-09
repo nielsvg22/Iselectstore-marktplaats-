@@ -305,6 +305,19 @@ const applewatch: ProductTemplate = {
   ],
 };
 
+const powerbank: ProductTemplate = {
+  productType: "Powerbank",
+  fields: [
+    { ...FIELD_LIBRARY.model, required: false },
+    ...fields("sell_price", "warranty_months", "accessories", "cosmetic_notes"),
+  ],
+  shopifyTitleFields: ["model"],
+  shopifyFeatureFields: ["model", "warranty_months"],
+  marktplaatsTitleExtraFields: ["warranty_months"],
+  marktplaatsDescriptionFields: ["warranty_months", "accessories", "cosmetic_notes"],
+  marktplaatsAttributes: [],
+};
+
 export const PRODUCT_TEMPLATES: Record<ShopifyProductType, ProductTemplate> = {
   iPhone: iphone,
   iPad: ipad,
@@ -312,6 +325,7 @@ export const PRODUCT_TEMPLATES: Record<ShopifyProductType, ProductTemplate> = {
   iMac: imac,
   "Mac mini": macmini,
   "Apple Watch": applewatch,
+  Powerbank: powerbank,
 };
 
 export function getTemplate(productType: string): ProductTemplate | undefined {

@@ -12,6 +12,8 @@
  * iPhone/iPad/MacBook/iMac) — 2455 "Smartwatches" is the closest real match,
  * same situation as ADMARKT_CATEGORY_MAP's own fallback for that product.
  */
+export const POWERBANK_GOEDGEPLAATST_CATEGORY_ID = 2453;
+
 export const GOEDGEPLAATST_CATEGORY_MAP: Record<string, number> = {
   iPhone: 1737, // Mobiele telefoons | Apple iPhone
   iPad: 2110, // Apple iPads
@@ -19,6 +21,7 @@ export const GOEDGEPLAATST_CATEGORY_MAP: Record<string, number> = {
   iMac: 350, // Apple Desktops
   "Mac mini": 350, // Apple Desktops
   "Apple Watch": 2455, // Smartwatches
+  Powerbank: POWERBANK_GOEDGEPLAATST_CATEGORY_ID,
 };
 
 export function resolveGoedgeplaatstCategoryId(productType: string): number | null {
