@@ -111,9 +111,18 @@ export async function syncDuplicateProductDescription({ product, structuredField
   if (!isCopy || !description) return;
 
   const initialized = structuredFields[batteryMarker] === productId;
-  const source = baseline ?? (copyHandleSuffix.test(handle)
+  const original = !baseline && copyHandleSuffix.test(handle)
     ? await getProductDescriptionByHandle(handle.replace(copyHandleSuffix, ""))
-    : null);
+    : null;
+  // A native duplicate can be saved with its final title before the first
+  // webhook. If its source handle is gone, recognize the old default bullet
+  // that Shopify copied alongside that already-edited title.
+  const inherited = !baseline && !original &&
+    /^krasvrij/i.test(cosmeticClause(originalTitle)) &&
+    /^zeer nette staat\b/i.test(cosmeticLine(description)?.[3].replace(/<[^>]*>/g, "").trim() ?? "")
+    ? duplicateDescriptionBaseline(productId, "", description)
+    : null;
+  const source = baseline ?? original ?? inherited;
   const cosmetics = source
     ? replaceCopiedCosmeticLine(originalTitle, description, source.title, source.descriptionHtml)
     : description;

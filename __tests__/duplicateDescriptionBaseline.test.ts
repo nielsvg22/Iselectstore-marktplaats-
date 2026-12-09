@@ -31,4 +31,22 @@ describe("Shopify copy with a missing source handle", () => {
     });
     expect(getProductDescriptionByHandle).toHaveBeenCalledTimes(1);
   });
+  it("uses the title already edited while creating a copy with the inherited legacy description", async () => {
+    vi.clearAllMocks();
+    const product = {
+      id: 456,
+      handle: "unresolvable-source-kopie",
+      title: "iPhone 16 Pro 256GB zwart /krasvrij /70% batt /garantie (Kopie)",
+      body_html: "<ul><li>96% batterijcapaciteit</li><li>Zeer nette staat, enkele minimale krasjes</li></ul>",
+    } as ShopifyListingData["product"];
+    vi.mocked(getProductDescriptionByHandle).mockResolvedValue(null);
+    vi.mocked(getProduct).mockImplementation(async () => ({ ...product }));
+
+    await syncDuplicateProductDescription({ product, structuredFields: {} } as ShopifyListingData);
+
+    expect(updateProduct).toHaveBeenCalledWith("456", {
+      body_html: "<ul><li>70% batterijcapaciteit</li><li>Krasvrij</li></ul>",
+    });
+  });
+
 });
