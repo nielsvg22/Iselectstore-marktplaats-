@@ -681,6 +681,31 @@ async function shopifyGraphQL<T = any>(query: string, variables?: Record<string,
   return json.data as T;
 }
 
+export async function duplicateProductAsDraft(productId: string, title: string): Promise<
+  { ok: true; id: string; adminUrl: string } | { ok: false; message: string }
+> {
+  const { productDuplicate } = await shopifyGraphQL<{
+    productDuplicate: {
+      newProduct: { legacyResourceId: string; status: string } | null;
+      userErrors: { message: string }[];
+    };
+  }>(
+    `mutation DuplicateDraft($id: ID!, $title: String!) {
+      productDuplicate(productId: $id, newTitle: $title, newStatus: DRAFT, includeImages: true, synchronous: true) {
+        newProduct { legacyResourceId status }
+        userErrors { message }
+      }
+    }`,
+    { id: `gid://shopify/Product/${productId}`, title }
+  );
+  if (productDuplicate.userErrors.length) {
+    return { ok: false, message: productDuplicate.userErrors.map(({ message }) => message).join(" ") };
+  }
+  const copy = productDuplicate.newProduct;
+  if (!copy || copy.status !== "DRAFT") throw new Error("Shopify returned no confirmed draft copy");
+  return { ok: true, id: copy.legacyResourceId, adminUrl: `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/products/${copy.legacyResourceId}` };
+}
+
 export async function getProductDescriptionByHandle(handle: string): Promise<{ title: string; descriptionHtml: string } | null> {
   const { productByIdentifier } = await shopifyGraphQL<{
     productByIdentifier: { title: string; descriptionHtml: string } | null;
