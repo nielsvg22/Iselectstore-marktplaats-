@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateExtensionRequest } from "@/lib/auth/extensionRequest";
 import { handleExtensionOptions } from "@/lib/http/extensionCors";
-import { readQuickProduct, QuickProductError } from "@/services/shopify/quickProductService";
+import { readQuickProduct, readQuickProductModel, QuickProductError } from "@/services/shopify/quickProductService";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,9 @@ export async function GET(req: NextRequest) {
 
   const productId = req.nextUrl.searchParams.get("id") || "";
   try {
-    const result = await readQuickProduct(productId);
+    const result = req.nextUrl.searchParams.get("field") === "model"
+      ? await readQuickProductModel(productId)
+      : await readQuickProduct(productId);
     return NextResponse.json(result, { headers });
   } catch (err) {
     if (err instanceof QuickProductError) {

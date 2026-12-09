@@ -1,6 +1,6 @@
 import "@shopify/ui-extensions/preact";
 import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { validateQuickProductData } from "../../../lib/templates/quickProduct";
 import { ProductForm } from "../../shared/ProductForm.jsx";
 import {
@@ -50,6 +50,7 @@ function ProductEditBlock() {
   const [savedMessage, setSavedMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [imageState, setImageState] = useState(null);
+  const savedModel = useRef("");
 
   async function load() {
     setLoadState({ loading: true, error: "" });
@@ -71,6 +72,7 @@ function ProductEditBlock() {
         setLoadState({ loading: false, error: res.error });
         return;
       }
+      savedModel.current = res.data.values?.model || "";
       setRead(res.data);
       setProductType(res.data.productType || "");
       setValues(res.data.values || {});
@@ -90,6 +92,43 @@ function ProductEditBlock() {
   useEffect(() => {
     load();
   }, [productId]);
+
+  useEffect(() => {
+    if (!productId || !read || busy) return;
+    let cancelled = false;
+    let checking = false;
+
+    async function refreshModel() {
+      if (checking) return;
+      checking = true;
+      try {
+        const token = await getIdToken();
+        if (!token || cancelled) return;
+        const res = await callBackend(
+          `/api/shopify/quick-product?id=${encodeURIComponent(productId)}&field=model`,
+          { method: "GET", token },
+        );
+        if (cancelled || !res.ok || typeof res.data?.model !== "string") return;
+        const nextModel = res.data.model;
+        const previousModel = savedModel.current;
+        if (nextModel === previousModel) return;
+        savedModel.current = nextModel;
+        setValues((previous) => (previous.model || "") === previousModel
+          ? { ...previous, model: nextModel }
+          : previous);
+      } catch {
+        // Keep the current form if a background refresh fails.
+      } finally {
+        checking = false;
+      }
+    }
+
+    const timer = setInterval(refreshModel, 12000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [productId, read, busy]);
 
   function handleProductTypeChange(next) {
     setProductType(next);
@@ -144,6 +183,7 @@ function ProductEditBlock() {
         return;
       }
       if (res.data) {
+        savedModel.current = validation.values.model || "";
         setStatus(res.data.status || status);
         setRead((prev) => (prev ? { ...prev, ...res.data } : prev));
       }

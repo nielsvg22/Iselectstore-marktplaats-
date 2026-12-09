@@ -11,6 +11,7 @@ import {
   updateProduct,
   setProductMetafields,
   getStructuredFields,
+  getListingModel,
   addProductImage,
   ShopifyProduct,
 } from "@/lib/shopify/client";
@@ -283,6 +284,20 @@ export async function updateQuickProduct(
   };
 }
 
+function formatModelForBlock(productType: string, value: string): string {
+  const options = getTemplate(productType)?.fields.find(({ key }) => key === "model")?.options;
+  const normalized = value.trim().replace(/\s+/g, " ").toLowerCase();
+  const fullName = `${productType.toLowerCase()} ${normalized}`;
+  return options?.find((option) => option.toLowerCase() === normalized)
+    ?? options?.find((option) => option.toLowerCase() === fullName)
+    ?? value;
+}
+
+export async function readQuickProductModel(productId: string): Promise<{ model: string }> {
+  const { productType, model } = await getListingModel(assertProductId(productId));
+  return { model: formatModelForBlock(productType, model) };
+}
+
 export async function readQuickProduct(productId: string): Promise<QuickProductRead> {
   const id = assertProductId(productId);
   const product: ShopifyProduct = await getProductOr404(id);
@@ -297,7 +312,7 @@ export async function readQuickProduct(productId: string): Promise<QuickProductR
     for (const field of template.fields) {
       const value = raw[field.key];
       if (value !== undefined && String(value).trim() !== "") {
-        values[field.key] = String(value);
+        values[field.key] = field.key === "model" ? formatModelForBlock(productType, String(value)) : String(value);
       } else if (field.default !== undefined) {
         values[field.key] = field.default;
       }

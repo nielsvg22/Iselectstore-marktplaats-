@@ -5,6 +5,7 @@ vi.mock("@/lib/shopify/client", () => ({
   updateProduct: vi.fn(),
   getProduct: vi.fn(),
   getStructuredFields: vi.fn(),
+  getListingModel: vi.fn(),
   setProductMetafields: vi.fn(async () => {}),
   getAllProductMetafields: vi.fn(async () => []),
   addProductImage: vi.fn(),
@@ -16,6 +17,7 @@ import {
   createQuickProduct,
   updateQuickProduct,
   readQuickProduct,
+  readQuickProductModel,
   addQuickProductImage,
   QuickProductError,
 } from "@/services/shopify/quickProductService";
@@ -24,6 +26,7 @@ import {
   updateProduct,
   getProduct,
   getStructuredFields,
+  getListingModel,
   setProductMetafields,
   addProductImage,
 } from "@/lib/shopify/client";
@@ -232,6 +235,11 @@ describe("updateQuickProduct — quick-edit save", () => {
 });
 
 describe("readQuickProduct — block initial state", () => {
+  it("normalizes the native model to the dropdown's option", async () => {
+    vi.mocked(getListingModel).mockResolvedValue({ productType: "iPhone", model: "16 pro" });
+    await expect(readQuickProductModel("1659199999")).resolves.toEqual({ model: "iPhone 16 Pro" });
+  });
+
   it("returns metafield values with the variant price as source of truth", async () => {
     mockedGet.mockResolvedValue(
       shopifyProduct({

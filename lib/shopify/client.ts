@@ -748,6 +748,21 @@ export async function finalizeCopiedProductUrl(productId: string, title: string,
   return confirmedUrl;
 }
 
+export async function getListingModel(productId: string): Promise<{ productType: string; model: string }> {
+  const { product } = await shopifyGraphQL<{
+    product: { productType: string; custom: { value: string } | null; structured: { value: string } | null } | null;
+  }>(
+    `query ListingModel($id: ID!, $namespace: String!) {
+      product(id: $id) {
+        productType
+        custom: metafield(namespace: "custom", key: "model") { value }
+        structured: metafield(namespace: $namespace, key: "model") { value }
+      }
+    }`, { id: `gid://shopify/Product/${productId}`, namespace: MKT_NAMESPACE }
+  );
+  return { productType: product?.productType ?? "", model: product?.custom?.value ?? product?.structured?.value ?? "" };
+}
+
 interface ShopifyConnection<T> {
   nodes: T[];
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
