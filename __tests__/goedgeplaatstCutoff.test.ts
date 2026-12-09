@@ -25,14 +25,14 @@ describe("GoedGeplaatst Shopify creation cutoff", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it("blocks an older product even when forced", async () => {
+  it("blocks an older product that has no existing ad yet, even when forced", async () => {
+    vi.mocked(query).mockResolvedValue([]);
     await expect(createShopifyAd("2026-12-08T22:24:59+01:00", true)).rejects.toThrow("22:25");
-    expect(query).not.toHaveBeenCalled();
   });
 
-  it("blocks products without a verifiable creation time", async () => {
+  it("blocks products without a verifiable creation time (no existing ad)", async () => {
+    vi.mocked(query).mockResolvedValue([]);
     await expect(createShopifyAd(null)).rejects.toThrow("aanmaaktijd");
-    expect(query).not.toHaveBeenCalled();
   });
 
   it.each(["2026-12-08T21:25:00Z", "2026-12-08T21:25:01Z"])(
@@ -42,4 +42,20 @@ describe("GoedGeplaatst Shopify creation cutoff", () => {
       await expect(createShopifyAd(createdAt)).resolves.toMatchObject({ reused: true, adId: 42 });
     }
   );
+
+  it("does not block on the cutoff when forcing a resync of an already-published ad on an older product", async () => {
+    // The whole point of this fix: updating an ad that's already live
+    // (e.g. pushing the "sold" sticker photo) must not be blocked by the
+    // cutoff just because the underlying product predates it. Whatever
+    // happens further down this call (no network/category mocking here),
+    // it must not be THIS error.
+    vi.mocked(query).mockResolvedValue([{ goedgeplaatst_ad_id: "42", concept_status: "concept", mock: true }]);
+    let caught: unknown;
+    try {
+      await createShopifyAd("2026-12-08T22:24:59+01:00", true);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught instanceof Error ? caught.message : "").not.toContain("22:25");
+  });
 });

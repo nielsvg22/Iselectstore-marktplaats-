@@ -320,17 +320,8 @@ export async function syncConceptTitle(product: { id: number; title: string; cre
  * submit, retried request) can never create duplicate advertisements.
  */
 export async function createConceptAd(params: CreateConceptAdParams): Promise<CreateConceptAdResult> {
-  if (params.shopifyProductId !== null) {
-    if (params.preview?.shopifyStatus !== "active") {
-      throw new GoedgeplaatstConfigError("Zet het Shopify-product eerst op Actief voordat je het naar GoedGeplaatst stuurt.");
-    }
-    const createdAt = Date.parse(params.preview?.shopifyCreatedAt ?? "");
-    if (!Number.isFinite(createdAt)) {
-      throw new GoedgeplaatstConfigError("De aanmaaktijd van dit Shopify-product kon niet worden vastgesteld.");
-    }
-    if (!isNewEnoughForPlacement(params.preview?.shopifyCreatedAt)) {
-      throw new GoedgeplaatstConfigError("Dit Shopify-product is aangemaakt vóór 8 december 2026 om 22:25 Nederlandse tijd en mag niet naar GoedGeplaatst.");
-    }
+  if (params.shopifyProductId !== null && params.preview?.shopifyStatus !== "active") {
+    throw new GoedgeplaatstConfigError("Zet het Shopify-product eerst op Actief voordat je het naar GoedGeplaatst stuurt.");
   }
 
   const config = getGoedgeplaatstConfig();
@@ -344,6 +335,25 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
   // silently blocking any retry (webhook or manual) unless force=true was
   // passed explicitly. Only a genuinely succeeded concept should short-circuit.
   const hasSucceededBefore = existing?.concept_status === "concept" && Number(existing.goedgeplaatst_ad_id) > 0;
+
+  // The placement cutoff exists to stop an old, never-before-posted catalog
+  // product from suddenly appearing on GoedGeplaatst for the first time
+  // (see lib/shopify/placementCutoff.ts). It must NOT also block updating
+  // the photos/attributes of an ad that's already live — that reused
+  // exactly this code path (force=true resync after the "sold" sticker is
+  // applied) and, for every pre-cutoff product, was throwing here and
+  // silently leaving the live Marktplaats ad on its stale, pre-sticker
+  // photos forever.
+  if (params.shopifyProductId !== null && !hasSucceededBefore) {
+    const createdAt = Date.parse(params.preview?.shopifyCreatedAt ?? "");
+    if (!Number.isFinite(createdAt)) {
+      throw new GoedgeplaatstConfigError("De aanmaaktijd van dit Shopify-product kon niet worden vastgesteld.");
+    }
+    if (!isNewEnoughForPlacement(params.preview?.shopifyCreatedAt)) {
+      throw new GoedgeplaatstConfigError("Dit Shopify-product is aangemaakt vóór 8 december 2026 om 22:25 Nederlandse tijd en mag niet naar GoedGeplaatst.");
+    }
+  }
+
   if (hasSucceededBefore && !params.force) {
     return {
       mock: existing.mock,
