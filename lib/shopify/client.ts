@@ -5,6 +5,8 @@
 // Shopify's generic native metafields UI — only our own Admin UI
 // extension surfaces them, filtered per product type.
 
+import { getOnlineStorePublicationId } from "@/services/shopify/publications";
+import { WOOCOMMERCE_SOURCE_NAMESPACE, WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 import { MKT_NAMESPACE, MetafieldWrite } from "./metafields";
 import { getShopifyAccessToken } from "./tokenService";
 
@@ -696,28 +698,70 @@ export async function getProductIdsWithStock(productIds: string[]): Promise<stri
 }
 
 export async function duplicateProductAsDraft(productId: string, title: string): Promise<
-  { ok: true; id: string; adminUrl: string } | { ok: false; message: string }
+  { ok: true; id: string; adminUrl: string; warnings: string[] } | { ok: false; message: string }
 > {
   const { productDuplicate } = await shopifyGraphQL<{
     productDuplicate: {
-      newProduct: { legacyResourceId: string; status: string } | null;
+      newProduct: { id: string; legacyResourceId: string; status: string; source: { value: string } | null } | null;
       userErrors: { message: string }[];
     };
   }>(
-    `mutation DuplicateDraft($id: ID!, $title: String!) {
+    `mutation DuplicateDraft($id: ID!, $title: String!, $namespace: String!, $sourceKey: String!) {
       productDuplicate(productId: $id, newTitle: $title, newStatus: DRAFT, includeImages: true, synchronous: true) {
-        newProduct { legacyResourceId status }
+        newProduct { id legacyResourceId status source: metafield(namespace: $namespace, key: $sourceKey) { value } }
         userErrors { message }
       }
     }`,
-    { id: `gid://shopify/Product/${productId}`, title }
+    {
+      id: `gid://shopify/Product/${productId}`, title,
+      namespace: WOOCOMMERCE_SOURCE_NAMESPACE, sourceKey: WOOCOMMERCE_SOURCE_KEY,
+    }
   );
   if (productDuplicate.userErrors.length) {
     return { ok: false, message: productDuplicate.userErrors.map(({ message }) => message).join(" ") };
   }
   const copy = productDuplicate.newProduct;
   if (!copy || copy.status !== "DRAFT") throw new Error("Shopify returned no confirmed draft copy");
-  return { ok: true, id: copy.legacyResourceId, adminUrl: `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/products/${copy.legacyResourceId}` };
+
+  const warnings: string[] = [];
+  if (copy.source?.value === WOOCOMMERCE_SOURCE_VALUE) {
+    try {
+      const { metafieldsDelete } = await shopifyGraphQL<{ metafieldsDelete: { userErrors: { message: string }[] } }>(
+        `mutation ClearCopiedSource($id: ID!, $namespace: String!, $key: String!) {
+          metafieldsDelete(metafields: [{ownerId: $id, namespace: $namespace, key: $key}]) {
+            userErrors { message }
+          }
+        }`,
+        { id: copy.id, namespace: WOOCOMMERCE_SOURCE_NAMESPACE, key: WOOCOMMERCE_SOURCE_KEY }
+      );
+      if (metafieldsDelete.userErrors.length) throw new Error(metafieldsDelete.userErrors[0].message);
+    } catch (error) {
+      console.error("Could not clear duplicate's BestBuyPhone source", error);
+      warnings.push("De BestBuyPhone-markering kon niet worden verwijderd. Controleer het bronveld vóór je de kopie activeert.");
+    }
+  }
+
+  try {
+    const publicationId = await getOnlineStorePublicationId();
+    if (!publicationId) throw new Error("Online Store publication not found");
+    const { publishablePublish } = await shopifyGraphQL<{ publishablePublish: { userErrors: { message: string }[] } }>(
+      `mutation SelectOnlineStore($id: ID!, $publicationId: ID!) {
+        publishablePublish(id: $id, input: [{ publicationId: $publicationId }]) {
+          userErrors { message }
+        }
+      }`,
+      { id: copy.id, publicationId }
+    );
+    if (publishablePublish.userErrors.length) throw new Error(publishablePublish.userErrors[0].message);
+  } catch (error) {
+    console.error("Could not select Online Store for duplicate", error);
+    warnings.push("Webshop kon niet automatisch worden geselecteerd. Vink het kanaal aan in Shopify.");
+  }
+
+  return {
+    ok: true, id: copy.legacyResourceId, warnings,
+    adminUrl: `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/products/${copy.legacyResourceId}`,
+  };
 }
 
 const copyTitleSuffix = /\s*\((?:kopie|copy)\)\s*$/i;

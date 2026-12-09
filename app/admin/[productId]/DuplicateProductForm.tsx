@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 
 export function DuplicateProductForm({ productId, title }: { productId: string; title: string }) {
   const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<{ adminUrl?: string; error?: string }>({});
+  const [result, setResult] = useState<{ adminUrl?: string; error?: string; warnings?: string[] }>({});
 
   async function duplicate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -19,7 +19,7 @@ export function DuplicateProductForm({ productId, title }: { productId: string; 
         body: JSON.stringify({ productId, title: values.get("title") }),
       });
       const data = await response.json();
-      setResult(response.ok ? { adminUrl: data.adminUrl } : { error: data.error });
+      setResult(response.ok ? { adminUrl: data.adminUrl, warnings: data.warnings } : { error: data.error });
     } catch {
       setResult({ error: "De bevestiging kwam niet terug. Kijk eerst bij Producten of het concept al aangemaakt is." });
     } finally {
@@ -37,6 +37,7 @@ export function DuplicateProductForm({ productId, title }: { productId: string; 
           {pending ? "Kopie aanmaken…" : "Maak concept met foto’s"}
         </button>
         {result.error && <p role="alert">{result.error}</p>}
+        {result.warnings?.map((warning) => <p role="status" key={warning}>{warning}</p>)}
         {result.adminUrl && <a href={result.adminUrl} target="_top">Open de kopie in Shopify</a>}
       </form>
     </details>

@@ -35,7 +35,7 @@ async function shopifyFetch(path: string, init?: RequestInit) {
 }
 
 /** Fetches the Online Store publication ID via GraphQL (REST has no publication list endpoint). */
-async function getOnlineStorePublicationId(): Promise<string | null> {
+export async function getOnlineStorePublicationId(): Promise<string | null> {
   const { domain, token, version } = await config();
   const res = await fetch(`https://${domain}/admin/api/${version}/graphql.json`, {
     method: "POST",

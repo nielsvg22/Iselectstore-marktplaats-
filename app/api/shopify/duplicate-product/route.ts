@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   try {
     const product = await duplicateProductAsDraft(productId, title);
     if (!product.ok) return NextResponse.json({ error: product.message }, { status: 422 });
-    return NextResponse.json({ productId: product.id, adminUrl: product.adminUrl });
+    return NextResponse.json({ productId: product.id, adminUrl: product.adminUrl, warnings: product.warnings });
   } catch (error) {
     console.error("Shopify product duplication failed", error);
     return NextResponse.json({
