@@ -56,6 +56,36 @@ describe("GoedGeplaatst mapper", () => {
     expect(payload.title.length).toBeLessThanOrEqual(60);
   });
 
+  it("omits optional conditions and uses the supported default when mandatory", () => {
+    const condition = {
+      key: "condition", label: "Conditie", type: "LIST", mandatory: false, writable: true, updatable: true,
+      values: [{ value: "as_new", label: "Zo goed als nieuw" }, { value: "Gebruikt" }],
+    };
+    const build = (mandatory: boolean) => buildAdPayloadFromShopifyPreview({
+      preview: makePreview({ data: { condition: "Gebruikt" } }),
+      categoryId: 1,
+      userId: 1,
+      categoryAttributes: [{ ...condition, mandatory }],
+      manufacturer: { tradename: null, address: null, email: null },
+    });
+    expect(build(false).payload.attributes[0].values).toEqual([]);
+    expect(build(true).payload.attributes[0].values).toEqual([{ key: "condition", value: "as_new" }]);
+  });
+
+  it("does not map an iPad Pro M2 to the iPad Pro 1 enum", () => {
+    const { payload } = buildAdPayloadFromShopifyPreview({
+      preview: makePreview({ productType: "iPad", data: { model: "iPad Pro 11 inch M2", color: "Blauw" } }),
+      categoryId: 1,
+      userId: 1,
+      categoryAttributes: [
+        { key: "model", label: "Model", type: "LIST", mandatory: false, writable: true, updatable: true, values: [{ value: "iPad Pro 1" }] },
+        { key: "color", label: "Kleur", type: "LIST", mandatory: false, writable: true, updatable: true, values: [{ value: "Blauw" }] },
+      ],
+      manufacturer: { tradename: null, address: null, email: null },
+    });
+    expect(payload.attributes[0].values).toEqual([{ key: "color", value: "Blauw" }]);
+  });
+
   it("rekent euro's om naar centen voor price.price", () => {
     const { payload } = buildManualAdPayload({
       input: { title: "Test iPhone 13 128GB", description: "Een nette iPhone.", priceEuros: 249.95, imageUrls: [] },
@@ -205,7 +235,7 @@ describe("GoedGeplaatst mapper", () => {
     expect(missingMandatory).toEqual([]);
   });
 
-  it("neemt alleen schrijfbare attributen mee", () => {
+  it("rapporteert een leeg kenmerk zonder het naar GoedGeplaatst te sturen", () => {
     const attrs: GoedgeplaatstAttributeDefinition[] = [
       { key: "readonly_key", label: "Alleen-lezen", type: "STRING", mandatory: false, writable: false, updatable: false },
     ];
@@ -216,7 +246,7 @@ describe("GoedGeplaatst mapper", () => {
       categoryAttributes: attrs,
       manufacturer: { tradename: null, address: null, email: null },
     });
-    expect(attributeStatuses).toHaveLength(0);
+    expect(attributeStatuses).toEqual([{ key: "readonly_key", label: "Alleen-lezen", mandatory: false, value: null, source: "missing" }]);
     expect(payload.attributes[0].values).toHaveLength(0);
   });
 });

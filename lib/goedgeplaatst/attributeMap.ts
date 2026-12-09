@@ -13,8 +13,6 @@
 // in (bv. iPad/MacBook hebben geen simlock/abonnement/batterij-attribuut bij
 // GoedGeplaatst, ook al heeft ons eigen template die velden wel).
 
-import { CONDITION_ATTRIBUTE_MAP } from "../marktplaats/feedBuilder";
-
 export interface AttributeFieldMapping {
   /** lib/templates/types.ts FIELD_LIBRARY-sleutel, d.w.z. preview.data[shopifyField]. */
   shopifyField: string;
@@ -97,10 +95,6 @@ function matchEnumSubstring(raw: string, options: string[]): string | null {
   return null;
 }
 
-function conditionTransform(raw: string): string | null {
-  return CONDITION_ATTRIBUTE_MAP[raw] ?? null;
-}
-
 export const GOEDGEPLAATST_ATTRIBUTE_MAP: Record<string, Record<string, AttributeFieldMapping>> = {
   iPhone: {
     // Al werkend via de generieke attributeResults-DB-route (categoryId
@@ -109,8 +103,10 @@ export const GOEDGEPLAATST_ATTRIBUTE_MAP: Record<string, Record<string, Attribut
     // preview.attributeResults als primaire bron (zie mapper.ts).
   },
   iPad: {
-    condition: { shopifyField: "condition", transform: conditionTransform },
-    model: { shopifyField: "model", transform: (raw) => matchEnumSubstring(raw, ["iPad", "iPad Air", "iPad Mini", "iPad Pro 1"]) },
+    model: { shopifyField: "model", transform: (raw) => {
+      if (/^iPad Pro\b/i.test(raw)) return /^iPad Pro 1$/i.test(raw.trim()) ? "iPad Pro 1" : null;
+      return matchEnumSubstring(raw, ["iPad", "iPad Air", "iPad Mini"]);
+    } },
     internet: {
       shopifyField: "wifi_cellular",
       transform: (raw) => (raw === "Wi-Fi" ? "Wi-Fi" : raw === "Wi-Fi + Cellular" ? "Wi-Fi en 3G" : null),
@@ -125,7 +121,6 @@ export const GOEDGEPLAATST_ATTRIBUTE_MAP: Record<string, Record<string, Attribut
     screenSize: { shopifyField: "screen_size" },
   },
   MacBook: {
-    condition: { shopifyField: "condition", transform: conditionTransform },
     model: { shopifyField: "model", transform: (raw) => matchEnumSubstring(raw, ["MacBook Pro", "MacBook Air", "MacBook"]) },
     harddisk: { shopifyField: "storage_gb", transform: bucketHarddisk },
     memoryRAM: { shopifyField: "ram_gb", transform: bucketRam },
@@ -141,20 +136,17 @@ export const GOEDGEPLAATST_ATTRIBUTE_MAP: Record<string, Record<string, Attribut
     // GHz-getal) — ongemapt.
   },
   iMac: {
-    condition: { shopifyField: "condition", transform: conditionTransform },
     model: { shopifyField: "model", transform: (raw) => matchEnumSubstring(raw, ["iMac Pro", "iMac"]) },
     memoryRAM: { shopifyField: "ram_gb", transform: bucketRam },
     totalmemory: { shopifyField: "storage_gb", transform: formatGbUnit },
     // type (HDD/SSD) en processorSpeed: geen Shopify-bron, ongemapt.
   },
   "Mac mini": {
-    condition: { shopifyField: "condition", transform: conditionTransform },
     model: { shopifyField: "model", transform: (raw) => matchEnumSubstring(raw, ["Mac Mini", "Mac Pro"]) },
     memoryRAM: { shopifyField: "ram_gb", transform: bucketRam },
     totalmemory: { shopifyField: "storage_gb", transform: formatGbUnit },
   },
   "Apple Watch": {
-    condition: { shopifyField: "condition", transform: conditionTransform },
     color: { shopifyField: "color" },
     brand: { shopifyField: "manufacturer_name" },
     // operatingSystem (Android/iOS/Windows): geen enkele waarde is correct

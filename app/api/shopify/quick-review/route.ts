@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   try {
     const { mapping, attributes, source } = await getAttributesForProductType(type);
     const results = await mapProductToAttributes(template, data, mapping.l2CategoryId, attributes);
-    const check = runPreflightValidation({ template, data, categoryMapping: mapping, attributeResults: results, title: titles.marktplaatsTitle, description: generateMarktplaatsDescription(template, data, titles.shopifyTitle, null), imageCount: Math.max(0, Math.min(10, Number(body.imageCount) || 0)) });
+    const check = runPreflightValidation({ template, data, categoryMapping: mapping, attributeResults: results, title: titles.marktplaatsTitle, description: generateMarktplaatsDescription(data, null), imageCount: Math.max(0, Math.min(10, Number(body.imageCount) || 0)) });
     const filled = new Set(results.filter((r) => r.status === "mapped").map((r) => r.marktplaatsAttributeKey));
     const missingMandatory = attributes.filter((a) => a.mandatory && a.writable && !filled.has(a.key)).map((a) => a.labels.nl || a.labels["nl-NL"] || a.key);
     return NextResponse.json({ source, category: mapping.l2CategoryName, missingFields, missingMandatory, checks: check.checks.filter((c) => c.status !== "ok") }, { headers });

@@ -192,7 +192,7 @@ describe("metafield mapping — Test B (single source of truth)", () => {
 
   it("writes mkt metafields plus the storefront custom mirror", () => {
     const template = PRODUCT_TEMPLATES.iPhone;
-    const { values } = validateQuickProductData("iPhone", IPHONE_OK);
+    const { values } = validateQuickProductData("iPhone", { ...IPHONE_OK, cycle_count: "25" });
     const writes = metafieldsForTemplateData(template, values);
 
     const mkt = writes.filter((w) => w.namespace === MKT_NAMESPACE);

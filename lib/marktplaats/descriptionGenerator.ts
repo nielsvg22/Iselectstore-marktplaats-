@@ -23,73 +23,91 @@ function shopifyBodyHtmlToText(html: string): string {
     .trim();
 }
 
-function formatLine(key: string, value: string): string | null {
-  const field = FIELD_LIBRARY[key];
-  const label = field?.label ?? key;
-  if (field?.kind === "boolean") {
-    return value === "true" ? `${label}: ja` : null; // skip when false/empty
-  }
-  if (key === "cosmetic_highlight") return value.trim();
-  if (key === "battery_percentage") return `Batterijconditie: ${value}%`;
-  if (key === "warranty_months") return `Garantie: ${value} maanden`;
-  if (key === "cycle_count") return `Cycli: ${value}`;
-  return `${label}: ${value}`;
+const batteryPattern = /\b(100|[1-9]?\d)\s*%\s*(?:batt(?:erij(?:conditie|capaciteit)?)?\b)?/i;
+const warrantyDurationPattern = /\b(\d+)\s+maanden?\s+garantie\b|\bgarantie\s*:\s*(\d+)\s+maanden?\b/i;
+const cyclesPattern = /\b(\d+)\s*(?:x\s*opgeladen|keer\s*opgeladen|laadcycli|cycli)\b/i;
+
+function descriptionLines(html: string | null): string[] {
+  return shopifyBodyHtmlToText(html ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
-/**
- * Marktplaats description generator. Never a blind copy of the Shopify
- * description — built from structured fields, skipping anything empty.
- */
+function plainLine(line: string): string {
+  return line.replace(/<\/?b>/gi, "").replace(/^•\s*/, "");
+}
+
+export function readDescriptionBattery(html: string | null): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const formattedLine of descriptionLines(html)) {
+    const line = plainLine(formattedLine);
+    if (/\bbatt|opgeladen|cycli/i.test(line)) {
+      const percentage = line.match(batteryPattern)?.[1];
+      const cycles = line.match(cyclesPattern)?.[1] ?? line.match(/(?:laad)?cycli\s*:\s*(\d+)/i)?.[1];
+      if (percentage) values.battery_percentage ??= percentage;
+      if (cycles) values.cycle_count ??= cycles;
+    }
+  }
+  return values;
+}
+
+/** Preserve the merchant's wording and fill the four device details once. */
 export function generateMarktplaatsDescription(
-  template: ProductTemplate,
   data: Record<string, string>,
-  shopifyTitle: string,
   shopifyBodyHtml: string | null,
   customDescription?: string
 ): string {
-  if (customDescription && customDescription.trim().length > 0) {
-    return customDescription.trim();
-  }
+  if (customDescription?.trim()) return customDescription.trim();
 
-  const specLines: string[] = [];
-  for (const key of template.marktplaatsDescriptionFields) {
-    if (key === "cosmetic_notes" || key === "accessories") continue; // handled separately below
-    if (key === "condition" && data.cosmetic_highlight?.trim()) continue;
-    const value = data[key];
-    if (!value || value.trim().length === 0) continue;
-    const line = formatLine(key, value);
-    if (line) specLines.push(`- ${line}`);
-  }
+  const authored = descriptionLines(shopifyBodyHtml).filter((line) =>
+    !/^(?:🔎\s*)?Gedetailleerde productbeschrijving\s*:?$/i.test(plainLine(line))
+  );
+  const first = authored[0];
+  const introduction = first && !/^(?:batterij|conditie|garantie|inclusief|incl\.|uiterlijke staat|cosmetische staat)|^\d+\s*%/i.test(plainLine(first))
+    ? authored.shift()
+    : undefined;
+  const battery = { ...data, ...readDescriptionBattery(shopifyBodyHtml) };
+  const cosmeticPattern = /cosmetisch|uiterlijke staat|kras|deuk|gebruiksspor|gebruikte staat|licht gebruikt|zeer nette staat/i;
+  const warrantyPattern = /\bgarantie\b|^(?:inclusief\b|incl\.)/i;
+  const isBatteryLine = (line: string) => /\bbatterij(?:conditie|capaciteit)\b|\d+\s*(?:x|keer)\s*opgeladen|\b(?:laad)?cycli\b/i.test(line);
+  const cosmeticLine = authored.find((line) => cosmeticPattern.test(plainLine(line)));
+  const warrantyLines = authored.filter((line) => warrantyPattern.test(plainLine(line)));
+  const otherLines = authored.filter((line) => line !== cosmeticLine && !warrantyLines.includes(line) &&
+    (!isBatteryLine(plainLine(line)) || !(battery.battery_percentage || battery.cycle_count)));
 
-  // Expliciete wens (2026-12-08): "Vaste prijs! Lager bieden heeft geen zin."
-  // moet de allereerste zin van de hele advertentie zijn, vóór zelfs de
-  // titelregel — niet pas onderaan in standardMarktplaatsFooter() zoals
-  // voorheen (die regel staat daarom niet meer dubbel in de footer).
-  const sections: string[] = ["<b>Vaste prijs!</b> Lager bieden heeft geen zin.", "", shopifyTitle, ""];
+  const details: string[] = [];
+  if (introduction) details.push(introduction);
+  const batteryDetails = [
+    battery.battery_percentage ? `${battery.battery_percentage}% batterijconditie` : "",
+    battery.cycle_count ? `${battery.cycle_count} keer opgeladen` : "",
+  ].filter(Boolean);
+  if (batteryDetails.length) details.push(`• ${batteryDetails.join(" — ")}`);
 
-  if (specLines.length > 0) {
-    sections.push("Specificaties:", ...specLines, "");
-  }
+  const highlight = data.cosmetic_highlight?.trim();
+  const notes = cosmeticLine ? plainLine(cosmeticLine) : data.cosmetic_notes?.trim();
+  const cosmetic = notes && (!highlight || notes.toLowerCase().includes(highlight.toLowerCase()))
+    ? notes
+    : [highlight, notes].filter(Boolean).join(" — ");
+  if (cosmetic) details.push(`• ${cosmetic}`);
 
-  const cosmetic = data.cosmetic_notes;
-  if (cosmetic && cosmetic.trim().length > 0) {
-    sections.push("<b>Uiterlijke staat:</b>", cosmetic.trim(), "");
-  }
+  const authoredWarranty = warrantyLines.map(plainLine);
+  const warranty = data.warranty_months ? `${data.warranty_months} maanden garantie` : "";
+  const authoredMonths = authoredWarranty.join(" ").match(warrantyDurationPattern);
+  const months = authoredMonths?.[1] ?? authoredMonths?.[2];
+  const coverage = months ? `${months} maanden garantie` : warranty;
+  const authoredExtras = authoredWarranty.map((line) => line
+    .replace(warrantyDurationPattern, "")
+    .replace(/^(?:inclusief\b|incl\.)\s*/i, "")
+    .replace(/^[\s,;+–—-]+|[.\s]+$/g, "")
+  ).filter(Boolean).join(", ");
+  const extras = authoredExtras || data.accessories?.trim().replace(/[.]$/, "") || (data.box_included === "true" ? "doos" : "");
+  if (coverage || extras) details.push(`• Inclusief ${[coverage, extras].filter(Boolean).join(", ")}`);
+  details.push(...otherLines);
 
-  const accessories = data.accessories;
-  if (accessories && accessories.trim().length > 0) {
-    sections.push("Inclusief:", accessories.trim(), "");
-  }
-
-  if (shopifyBodyHtml && shopifyBodyHtml.trim().length > 0) {
-    const plain = shopifyBodyHtmlToText(shopifyBodyHtml);
-    if (plain.length > 0) sections.push(plain, "");
-  }
-
-  sections.push("Alle foto's zijn van het daadwerkelijke apparaat.", "");
-  sections.push(standardMarktplaatsFooter());
-
-  return sections.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return [
+    "<b>Vaste prijs!</b> Lager bieden heeft geen zin.",
+    details.join("\n"),
+    "Alle foto's zijn van het daadwerkelijke apparaat.",
+    standardMarktplaatsFooter(),
+  ].filter(Boolean).join("\n\n");
 }
 
 /**

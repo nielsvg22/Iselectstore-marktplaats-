@@ -22,6 +22,7 @@ export const STOREFRONT_MIRROR_NAMESPACE = "custom";
 export const STOREFRONT_MIRROR_KEYS: readonly string[] = [
   "storage_gb",
   "battery_percentage",
+  "cycle_count",
   "condition",
   "warranty_months",
 ];

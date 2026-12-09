@@ -88,6 +88,7 @@ const iphone: ProductTemplate = {
     withOptions("color", IPHONE_COLOR_OPTIONS),
     ...fields(
       "battery_percentage",
+      "cycle_count",
       "sim_type",
       "subscription",
       "simlock",
@@ -138,6 +139,7 @@ const ipad: ProductTemplate = {
       "wifi_cellular",
       "sim_type",
       "battery_percentage",
+      "cycle_count",
       "condition",
       "warranty_months",
       "apple_pencil_support",

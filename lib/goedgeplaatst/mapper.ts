@@ -5,7 +5,7 @@
 // same job for the official Marktplaats API client.
 
 import { ProductPreview } from "../marktplaats/orchestrator";
-import { CONDITION_ATTRIBUTE_MAP, formatStorageValue } from "../marktplaats/feedBuilder";
+import { formatStorageValue } from "../marktplaats/feedBuilder";
 import { GPSR_MANUFACTURER_ATTRIBUTE_KEYS, GoedgeplaatstAttributeDefinition, GoedgeplaatstCreateAdInput } from "./types";
 import { assertConceptStatusOnly, getGoedgeplaatstConfig, ManufacturerInfo } from "./config";
 import { GOEDGEPLAATST_ATTRIBUTE_MAP } from "./attributeMap";
@@ -37,7 +37,7 @@ export interface MappedAttributeStatus {
   mandatory: boolean;
   value: string | number | null;
   /** "manual" = filled in through the portal's own invulveld (e.g. delivery, or EAN when Shopify has none) — never a Shopify or config value. */
-  source: "shopify" | "manufacturer-config" | "manual" | "missing";
+  source: "shopify" | "manufacturer-config" | "portal-default" | "manual" | "missing";
 }
 
 /**
@@ -101,21 +101,26 @@ function resolveAttributes(
         value = fromConfig;
         source = "manufacturer-config";
       }
+    } else if (attr.key === "condition") {
+      if (attr.mandatory) {
+        const defaultCondition = "Zo goed als nieuw";
+        const option = attr.values?.find(({ value, label }) =>
+          [value, label].some((text) => text?.trim().toLowerCase() === defaultCondition.toLowerCase())
+        );
+        value = attr.values?.length ? option?.value ?? null : defaultCondition;
+        if (value !== null) source = "portal-default";
+      }
     } else if (shopifyValues[attr.key] !== undefined && shopifyValues[attr.key] !== "") {
       const raw = shopifyValues[attr.key];
-      // GoedGeplaatst's "condition"/"storage" enums are byte-for-byte the
-      // same vocabulary as Marktplaats' own (confirmed live, see
-      // feedBuilder.ts) — our internal 4-tier Dutch condition string and
-      // bare-number storage value need the same conversion applied there,
-      // or GoedGeplaatst rejects/mismatches the value.
-      if (attr.key === "condition" && typeof raw === "string") {
-        value = CONDITION_ATTRIBUTE_MAP[raw] ?? raw;
-      } else if (attr.key === "storage" && typeof raw === "string") {
-        value = formatStorageValue(raw);
-      } else {
-        value = raw;
-      }
+      value = attr.key === "storage" && typeof raw === "string" ? formatStorageValue(raw) : raw;
       source = manualKeys.has(attr.key) ? "manual" : "shopify";
+      if (["model", "type", "color"].includes(attr.key) && typeof value === "string" && attr.values?.length) {
+        const requested = value.trim().toLowerCase();
+        value = attr.values.find(({ value: option, label }) =>
+          [option, label].some((text) => text?.trim().toLowerCase() === requested)
+        )?.value ?? null;
+        if (value === null) source = "missing";
+      }
     }
 
     statuses.push({ key: attr.key, label: attr.label, mandatory: attr.mandatory, value, source });
@@ -239,22 +244,9 @@ export function buildAdPayloadFromShopifyPreview(params: {
   const shopifyValues: Record<string, string | number> = {};
   for (const r of preview.attributeResults) {
     if (r.marktplaatsAttributeKey && r.shopifyValue && r.shopifyValue.trim().length > 0) {
-      // r.shopifyValue is the raw internal value ("Zeer nette staat" /
-      // "zeer nette staat" for a native-Shopify-UI-typed metafield) — for
-      // "condition" that never matches GoedGeplaatst's own vocabulary
-      // (Nieuw, Refurbished, Zo goed als nieuw, Gebruikt, Niet werkend),
-      // which is what produced the live "invalid value for attributes[0]
-      // (... / condition / zeer nette staat)" API error. Translate it the
-      // same way lib/goedgeplaatst/attributeMap.ts's conditionTransform
-      // does for the other product types, case-insensitively since the
-      // native Shopify product form has no enforced dropdown/casing.
-      const value =
-        r.internalField === "condition"
-          ? CONDITION_ATTRIBUTE_MAP[r.shopifyValue] ??
-            Object.entries(CONDITION_ATTRIBUTE_MAP).find(([k]) => k.toLowerCase() === r.shopifyValue.trim().toLowerCase())?.[1] ??
-            r.shopifyValue
-          : r.shopifyValue;
-      shopifyValues[r.marktplaatsAttributeKey] = value;
+      if (r.internalField !== "model" || preview.productType === "iPhone") {
+        shopifyValues[r.marktplaatsAttributeKey] = r.shopifyValue;
+      }
     }
   }
   // Second source: lib/goedgeplaatst/attributeMap.ts, a GoedGeplaatst-OWN,
@@ -273,7 +265,9 @@ export function buildAdPayloadFromShopifyPreview(params: {
       if (shopifyValues[goedgeplaatstKey] !== undefined) continue;
       const raw = preview.data[fieldMapping.shopifyField];
       if (!raw || raw.trim().length === 0) continue;
-      const value = fieldMapping.transform ? fieldMapping.transform(raw) : raw;
+      const exactModel = goedgeplaatstKey === "model" && categoryAttributes.find(({ key }) => key === "model")
+        ?.values?.some(({ value, label }) => [value, label].some((option) => option?.trim().toLowerCase() === raw.trim().toLowerCase()));
+      const value = exactModel || !fieldMapping.transform ? raw : fieldMapping.transform(raw);
       if (value !== null) shopifyValues[goedgeplaatstKey] = value;
     }
   }
@@ -283,6 +277,10 @@ export function buildAdPayloadFromShopifyPreview(params: {
     shopifyValues.ean = preview.ean;
   }
 
+  if (preview.productType === "iPhone") {
+    shopifyValues.simlock = "Zonder simlock";
+    shopifyValues.subscription = "Zonder abonnement";
+  }
   const { values, manualKeys } = applyManualOverrides(shopifyValues, manualOverrides);
   const { statuses, missingMandatory } = resolveAttributes(categoryAttributes, values, manufacturer, manualKeys);
 

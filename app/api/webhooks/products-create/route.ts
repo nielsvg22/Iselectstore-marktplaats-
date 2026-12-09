@@ -10,6 +10,7 @@ import { autoCreateGoedgeplaatstConceptAd } from "@/lib/goedgeplaatst/autoSync";
 import { autoPostProductToInstagram } from "@/lib/instagram/autoSync";
 import { autoPostProductToTiktok } from "@/lib/tiktok/autoSync";
 import { autoPostProductToFacebook } from "@/lib/facebook/autoSync";
+import { syncShopifyListingFields } from "@/lib/marktplaats/listingFields";
 import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
 import { checkTemplateCompletenessAndNotify } from "@/lib/catalog/completenessCheck";
 import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
@@ -41,6 +42,10 @@ export async function POST(req: NextRequest) {
 
   const listingData = await getShopifyListingData(productId);
   const { product, customFields } = listingData;
+  await syncShopifyListingFields(listingData).catch((error: unknown) =>
+    logSync({ shopifyProductId: productId, action: "listing_fields_sync_error", message: String(error) }).catch(() => {})
+  );
+
 
   // Imported via lib/woocommerce/sync.ts (BestBuyPhone.nl one-way sync) —
   // explicitly excluded from GoedGeplaatst/Instagram/TikTok/Facebook

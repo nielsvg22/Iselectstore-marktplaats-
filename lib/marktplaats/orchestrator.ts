@@ -7,6 +7,7 @@ import { mapProductToAttributes, AttributeMappingResult } from "./mappingEngine"
 import { generateShopifyTitle, generateMarktplaatsTitle } from "./titleGenerator";
 import { generateMarktplaatsDescription } from "./descriptionGenerator";
 import { runPreflightValidation, ValidationResult } from "./validator";
+import { deriveListingFields } from "./listingFields";
 import { buildMarktplaatsPayload } from "./payloadBuilder";
 import { query } from "../db";
 
@@ -68,7 +69,8 @@ async function getStoredOverrides(shopifyProductId: string): Promise<{ customTit
  * mapping" and the preview step before a real publish (FASE 26 / #18).
  */
 export async function buildProductPreview(shopifyProductId: string, listingData?: ShopifyListingData): Promise<ProductPreview> {
-  const { product, structuredFields: rawData, shop } = listingData ?? await getShopifyListingData(shopifyProductId);
+  const listing = listingData ?? await getShopifyListingData(shopifyProductId);
+  const { product, structuredFields: rawData, shop } = listing;
   const overrides = await getStoredOverrides(shopifyProductId);
 
   const template = getTemplate(product.product_type);
@@ -78,7 +80,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
 
   // Fill in constant/sensible defaults (e.g. manufacturer info, "zonder
   // abonnement") for fields the merchant left empty in Shopify.
-  const data: Record<string, string> = { ...rawData };
+  const data: Record<string, string> = { ...rawData, ...deriveListingFields(listing) };
   for (const field of template.fields) {
     if ((!data[field.key] || data[field.key].trim().length === 0) && field.default) {
       data[field.key] = field.default;
@@ -113,7 +115,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   // Shopify can copy structured fields when duplicating a product. Use the
   // saved title for GoedGeplaatst so those fields cannot restore the old title.
   const goedgeplaatstTitle = product.title.trim() || marktplaatsTitle;
-  const marktplaatsDescription = generateMarktplaatsDescription(template, data, shopifyTitle, product.body_html, overrides.customDescription);
+  const marktplaatsDescription = generateMarktplaatsDescription(data, product.body_html, overrides.customDescription);
 
   const { mapping, attributes, source } = await getAttributesForProductType(product.product_type);
   const attributeResults = await mapProductToAttributes(template, data, mapping.l2CategoryId, attributes);

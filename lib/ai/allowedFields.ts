@@ -4,8 +4,8 @@ import { ShopifyProductType } from "../templates/types";
 // excludes subjective/manual fields (condition, price, accessories, cosmetic
 // notes, warranty) — those always require a human judgment call, never AI.
 export const ALLOWED_AI_FIELDS: Record<ShopifyProductType, string[]> = {
-  iPhone: ["model", "storage_gb", "color", "battery_percentage", "sim_type"],
-  iPad: ["model", "storage_gb", "color", "battery_percentage"],
+  iPhone: ["model", "storage_gb", "color", "battery_percentage", "cycle_count", "sim_type"],
+  iPad: ["model", "storage_gb", "color", "battery_percentage", "cycle_count"],
   MacBook: ["model", "screen_size", "model_year", "chip", "ram_gb", "storage_gb", "color", "battery_percentage", "cycle_count"],
   iMac: ["model", "screen_size", "model_year", "chip", "ram_gb", "storage_gb", "color"],
   "Mac mini": ["model", "model_year", "chip", "ram_gb", "storage_gb"],
