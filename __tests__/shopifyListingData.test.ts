@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getShopifyListingData } from "../lib/shopify/client";
+import { finalizeCopiedProductUrl, getShopifyListingData } from "../lib/shopify/client";
 
 vi.mock("../lib/shopify/tokenService", () => ({
   getShopifyAccessToken: vi.fn().mockResolvedValue("test-token"),
@@ -110,5 +110,24 @@ describe("Shopify listing data", () => {
     expect(secondQuery.query).toContain("images(");
     expect(secondQuery.query).not.toContain("variants(");
     expect(listing.product.images.map(({ id, position }) => [id, position])).toEqual([[20, 1], [21, 2]]);
+  });
+});
+
+describe("Shopify URL for a duplicated listing", () => {
+  it("uses the current name and requests a permanent redirect", async () => {
+    const title = "MacBook Air M4 16GB 256GB blauw /krasvrij";
+    const previous = "https://example.com/products/macbook-starlight-kopie";
+    const next = "https://example.com/products/macbook-air-m4-16gb-256gb-blauw";
+    fetchMock.mockResolvedValueOnce(response({
+      product: { title, handle: "macbook-starlight-kopie", onlineStoreUrl: previous }, target: null,
+    }));
+    fetchMock.mockResolvedValueOnce(response({
+      productUpdate: { product: { onlineStoreUrl: next }, userErrors: [] },
+    }));
+
+    expect(await finalizeCopiedProductUrl("123", title, previous)).toBe(next);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).variables.product).toEqual({
+      id: "gid://shopify/Product/123", handle: "macbook-air-m4-16gb-256gb-blauw", redirectNewHandle: true,
+    });
   });
 });

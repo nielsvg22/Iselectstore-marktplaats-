@@ -5,6 +5,7 @@
 // STAP 10).
 
 import { query } from "../db";
+import { finalizeCopiedProductUrl } from "../shopify/client";
 import { isNewEnoughForPlacement } from "../shopify/placementCutoff";
 import { getGoedgeplaatstConfig, isGoedgeplaatstMockMode, manufacturerConfigured } from "./config";
 import { goedgeplaatstRequest, GoedgeplaatstApiError, GoedgeplaatstConfigError } from "./client";
@@ -387,6 +388,12 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
   if (mapping.missingMandatory.length > 0) {
     throw new GoedgeplaatstConfigError(
       `Verplichte kenmerken ontbreken voor deze categorie: ${mapping.missingMandatory.join(", ")}. Vul de fabrikantgegevens (GOEDGEPLAATST_MANUFACTURER_*) in of kies een andere categorie.`
+    );
+  }
+
+  if (!mock && !hasSucceededBefore && params.shopifyProductId && params.preview?.productUrl) {
+    mapping.payload.url = await finalizeCopiedProductUrl(
+      params.shopifyProductId, params.preview.goedgeplaatstTitle, params.preview.productUrl
     );
   }
 

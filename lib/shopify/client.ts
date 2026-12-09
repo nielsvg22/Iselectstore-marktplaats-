@@ -707,6 +707,47 @@ export async function duplicateProductAsDraft(productId: string, title: string):
   return { ok: true, id: copy.legacyResourceId, adminUrl: `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/products/${copy.legacyResourceId}` };
 }
 
+const copyTitleSuffix = /\s*\((?:kopie|copy)\)\s*$/i;
+
+export async function finalizeCopiedProductUrl(productId: string, title: string, publicUrl: string): Promise<string> {
+  const handle = new URL(publicUrl).pathname.split("/").pop() ?? "";
+  if (!/-(?:kopie|copy)(?:-\d+)?$/i.test(handle) && !copyTitleSuffix.test(title)) return publicUrl;
+
+  const preferred = title.replace(copyTitleSuffix, "").split("/")[0].trim()
+    .normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 180).replace(/^-+|-+$/g, "");
+  const unique = `${preferred}-${productId}`;
+  if (!preferred || handle === preferred || handle === unique) return publicUrl;
+
+  const id = `gid://shopify/Product/${productId}`;
+  const { product, target } = await shopifyGraphQL<{
+    product: { title: string; handle: string; onlineStoreUrl: string | null } | null;
+    target: { id: string } | null;
+  }>(
+    `query CopyStorefrontUrl($id: ID!, $handle: String!) {
+      product(id: $id) { title handle onlineStoreUrl }
+      target: productByIdentifier(identifier: { handle: $handle }) { id }
+    }`, { id, handle: preferred }
+  );
+  if (!product?.onlineStoreUrl) throw new Error("Dit Shopify-product heeft geen openbare webshop-URL.");
+  if (product.handle !== handle || product.title.trim() !== title.trim()) return product.onlineStoreUrl;
+
+  const { productUpdate } = await shopifyGraphQL<{
+    productUpdate: { product: { onlineStoreUrl: string | null } | null; userErrors: { message: string }[] };
+  }>(
+    `mutation SetCopyStorefrontUrl($product: ProductUpdateInput!) {
+      productUpdate(product: $product) {
+        product { onlineStoreUrl }
+        userErrors { message }
+      }
+    }`, { product: { id, handle: target && target.id !== id ? unique : preferred, redirectNewHandle: true } }
+  );
+  if (productUpdate.userErrors.length) throw new Error(productUpdate.userErrors.map(({ message }) => message).join(" "));
+  const confirmedUrl = productUpdate.product?.onlineStoreUrl;
+  if (!confirmedUrl) throw new Error("Shopify bevestigde de nieuwe openbare webshop-URL niet.");
+  return confirmedUrl;
+}
+
 interface ShopifyConnection<T> {
   nodes: T[];
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
