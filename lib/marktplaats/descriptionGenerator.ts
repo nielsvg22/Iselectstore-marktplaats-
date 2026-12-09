@@ -26,6 +26,23 @@ function removeInternalCorrectionNotices(text: string): string {
   return text.replace(/^[ \t]*(?:•[ \t]*)?(?:<b>)?LET OP[ \t]*[—–-][ \t]*controleer:[^\r\n]*(?:\r?\n|$)/gim, "").trim();
 }
 
+export function readDescriptionNumbers(html: string | null): Record<string, string> {
+  const values: Record<string, string> = {};
+  const description = removeInternalCorrectionNotices(shopifyBodyHtmlToText(html ?? ""));
+  for (const formatted of description.split("\n")) {
+    const line = formatted.replace(/<\/?b>/gi, "").replace(/^•\s*/, "");
+    if (/(?:^batterij\s*:|batterij(?:conditie|capaciteit)|opgeladen|laadcycli)/i.test(line)) {
+      const percent = line.match(/\b(100|[1-9]?\d)\s*%/)?.[1];
+      const cycles = line.match(/\b(\d+)\s*(?:x|×|keer)\s*opgeladen|\b(\d+)\s+laadcycli\b/i);
+      if (percent) values.battery_percentage ??= percent;
+      if (cycles) values.cycle_count ??= cycles[1] ?? cycles[2];
+    }
+    const warranty = line.match(/\b(\d+)\s*(?:maanden?|mnd)\s+garantie\b|^garantie(?: en inclusief)?\s*:\s*(\d+)\s*(?:maanden?|mnd)\b/i);
+    if (warranty) values.warranty_months ??= warranty[1] ?? warranty[2];
+  }
+  return values;
+}
+
 export function generateMarktplaatsDescription(
   _template: ProductTemplate,
   data: Record<string, string>,
@@ -33,8 +50,9 @@ export function generateMarktplaatsDescription(
   shopifyBodyHtml: string | null,
   customDescription?: string
 ): string {
+  const plain = removeInternalCorrectionNotices(shopifyBodyHtmlToText(shopifyBodyHtml ?? ""));
   const manual = removeInternalCorrectionNotices(customDescription ?? "");
-  if (manual) return manual;
+  if (!plain && manual) return manual;
 
   // Expliciete wens (2026-12-08): "Vaste prijs! Lager bieden heeft geen zin."
   // moet de allereerste zin van de hele advertentie zijn, vóór zelfs de
@@ -43,19 +61,16 @@ export function generateMarktplaatsDescription(
   const sections: string[] = ["<b>Vaste prijs!</b> Lager bieden heeft geen zin.", "", shopifyTitle, ""];
 
   const cosmetic = removeInternalCorrectionNotices(data.cosmetic_notes ?? "");
-  if (cosmetic && cosmetic.trim().length > 0) {
+  if (cosmetic && !/(?:cosmetische staat|kras|deuk|gebruiksspor|gebruikte staat|licht gebruikt)/i.test(plain)) {
     sections.push("<b>Uiterlijke staat:</b>", cosmetic.trim(), "");
   }
 
   const accessories = data.accessories;
-  if (accessories && accessories.trim().length > 0) {
+  if (accessories?.trim() && !/(?:inclusief|incl\.|oplaadkabel|adapter|\bdoos\b)/i.test(plain)) {
     sections.push("Inclusief:", accessories.trim(), "");
   }
 
-  if (shopifyBodyHtml && shopifyBodyHtml.trim().length > 0) {
-    const plain = removeInternalCorrectionNotices(shopifyBodyHtmlToText(shopifyBodyHtml));
-    if (plain.length > 0) sections.push(plain, "");
-  }
+  if (plain) sections.push(plain, "");
 
   sections.push("Alle foto's zijn van het daadwerkelijke apparaat.", "");
   sections.push(standardMarktplaatsFooter());

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { PRODUCT_TEMPLATES } from "@/lib/templates/registry";
-import { generateMarktplaatsDescription } from "@/lib/marktplaats/descriptionGenerator";
+import { generateMarktplaatsDescription, readDescriptionNumbers } from "@/lib/marktplaats/descriptionGenerator";
 
 describe("Marktplaats description generator", () => {
   it("omits generated specifications and preserves cosmetic notes and accessories", () => {
@@ -64,4 +64,18 @@ describe("Marktplaats description generator", () => {
     expect(desc).toContain("• Tweede punt");
     expect(desc).not.toContain("<li>");
   });
+  it("uses the Shopify description once and reads its numbers for listing attributes", () => {
+    const body = "<ul><li>Dit exemplaar: Originele iPad Air.</li><li>Batterij: 100% batterijconditie (25× opgeladen)</li><li>Cosmetische staat: krasjes rechtsonder.</li><li>Garantie en inclusief: 12 maanden garantie, inclusief doos</li></ul>";
+    const desc = generateMarktplaatsDescription(PRODUCT_TEMPLATES.iPad, {
+      cosmetic_notes: "Oude cosmetische tekst", accessories: "Oude accessoires",
+    }, "iPad Air", body, "Oude advertentietekst");
+    expect(desc).toContain("• Cosmetische staat: krasjes rechtsonder.");
+    expect(desc).not.toContain("Oude ");
+    expect(readDescriptionNumbers(body)).toEqual({ battery_percentage: "100", cycle_count: "25", warranty_months: "12" });
+  });
+
+  it("does not interpret other percentages or a warranty without a duration", () => {
+    expect(readDescriptionNumbers("<p>100% origineel. Met garantie.</p>")).toEqual({});
+  });
+
 });

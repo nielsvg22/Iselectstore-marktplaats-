@@ -5,7 +5,7 @@ import { getCategoryMapping } from "./categoryService";
 import { getAttributesForProductType } from "./attributeCache";
 import { mapProductToAttributes, AttributeMappingResult } from "./mappingEngine";
 import { generateShopifyTitle, generateMarktplaatsTitle } from "./titleGenerator";
-import { generateMarktplaatsDescription } from "./descriptionGenerator";
+import { generateMarktplaatsDescription, readDescriptionNumbers } from "./descriptionGenerator";
 import { runPreflightValidation, ValidationResult } from "./validator";
 import { buildMarktplaatsPayload } from "./payloadBuilder";
 import { query } from "../db";
@@ -78,7 +78,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
 
   // Fill in constant/sensible defaults (e.g. manufacturer info, "zonder
   // abonnement") for fields the merchant left empty in Shopify.
-  const data: Record<string, string> = { ...rawData };
+  const data: Record<string, string> = { ...rawData, ...readDescriptionNumbers(product.body_html) };
   for (const field of template.fields) {
     if ((!data[field.key] || data[field.key].trim().length === 0) && field.default) {
       data[field.key] = field.default;
