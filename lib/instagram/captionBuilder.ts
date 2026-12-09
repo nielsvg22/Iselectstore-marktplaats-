@@ -55,11 +55,13 @@ const FACT_ORDER = [
 export function buildInstagramCaption(preview: ProductPreview): string {
   const lines: string[] = [];
 
-  lines.push(`🔔 NIEUW! - ${preview.shopifyTitle}`);
+  const shopifyTitle = preview.goedgeplaatstTitle.split("/")[0].trim() || preview.shopifyTitle;
+  lines.push(`🔔 NIEUW! - ${shopifyTitle}`);
   lines.push("");
 
   const facts = FACT_ORDER.map((key) => {
-    const value = preview.data[key];
+    const value = preview.data[key]?.split(/\r?\n/).filter((line) => !/^\s*LET OP\s*[—–-]\s*controleer:/i.test(line)).join("\n");
+    if (key === "ram_gb" && Number(value) <= 0) return null;
     if (!value || value.trim().length === 0) return null;
     const text = FACT_LABELS[key](value.trim());
     return text.length > 0 ? text : null;
