@@ -4,6 +4,7 @@ import { getShopifyListingData, hasPositiveInventory, setProductSeo } from "@/li
 import { buildSeoTitle, buildSeoDescription } from "@/lib/shopify/seo";
 import { watermarkProductImages } from "@/lib/watermark/watermarkService";
 import { logSync } from "@/lib/logging";
+import { autoPublishOnlineStore } from "@/services/shopify/autoPublishOnlineStore";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
 import { checkProductObjectAndNotify } from "@/services/inventory/notificationService";
 import { autoCreateGoedgeplaatstConceptAd } from "@/lib/goedgeplaatst/autoSync";
@@ -41,6 +42,10 @@ export async function POST(req: NextRequest) {
 
   const listingData = await getShopifyListingData(productId);
   const { product, customFields } = listingData;
+  await autoPublishOnlineStore(listingData).catch((error: unknown) =>
+    logSync({ shopifyProductId: productId, action: "online_store_activation_error", message: String(error) }).catch(() => {})
+  );
+
 
   // Imported via lib/woocommerce/sync.ts (BestBuyPhone.nl one-way sync) —
   // explicitly excluded from GoedGeplaatst/Instagram/TikTok/Facebook

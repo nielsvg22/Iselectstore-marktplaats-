@@ -662,7 +662,7 @@ export async function setThemeAssetContent(themeId: number, key: string, value: 
 }
 
 /** Raw GraphQL Admin API call — used for things the REST API doesn't cover (e.g. shop Files, used by image_picker theme settings). */
-async function shopifyGraphQL<T = any>(query: string, variables?: Record<string, unknown>): Promise<T> {
+export async function shopifyGraphQL<T = any>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const { domain, token, version } = await config();
   const res = await fetch(`https://${domain}/admin/api/${version}/graphql.json`, {
     method: "POST",
