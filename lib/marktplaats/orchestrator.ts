@@ -44,13 +44,7 @@ export interface ProductPreview {
   template: ProductTemplate;
   data: Record<string, string>;
   price: number;
-  /**
-   * The product's real, public webshop URL (primary custom domain when set,
-   * else the myshopify.com one) — sent to GoedGeplaatst/Marktplaats as the
-   * ad's "url" field only, never rendered anywhere in the webshop itself.
-   * null when Shopify has no handle for the product (shouldn't happen for a
-   * real product, but never invented).
-   */
+  /** Shopify's public Online Store URL, or null until Shopify publishes the product there. */
   productUrl: string | null;
 }
 
@@ -68,7 +62,7 @@ async function getStoredOverrides(shopifyProductId: string): Promise<{ customTit
  * mapping" and the preview step before a real publish (FASE 26 / #18).
  */
 export async function buildProductPreview(shopifyProductId: string, listingData?: ShopifyListingData): Promise<ProductPreview> {
-  const { product, structuredFields: rawData, shop } = listingData ?? await getShopifyListingData(shopifyProductId);
+  const { product, structuredFields: rawData } = listingData ?? await getShopifyListingData(shopifyProductId);
   const overrides = await getStoredOverrides(shopifyProductId);
 
   const template = getTemplate(product.product_type);
@@ -123,10 +117,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   const rawBarcode = product.variants[0]?.barcode ?? null;
   const ean = rawBarcode && rawBarcode.trim().length > 0 ? rawBarcode.trim() : null;
 
-  let productUrl: string | null = null;
-  if (product.handle) {
-    productUrl = `https://${shop.primaryDomain?.host ?? shop.myshopifyDomain}/products/${product.handle}`;
-  }
+  const productUrl = product.online_store_url ?? null;
 
   const validation = runPreflightValidation({
     template,

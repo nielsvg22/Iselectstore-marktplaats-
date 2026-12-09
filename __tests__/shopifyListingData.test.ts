@@ -22,6 +22,7 @@ function productResponse() {
       productType: "iPad",
       vendor: "Apple",
       handle: "test-ipad",
+      onlineStoreUrl: "https://example.com/products/test-ipad",
       status: "ACTIVE",
       tags: ["used", "tablet"],
       seo: { title: null, description: null },
@@ -70,6 +71,7 @@ describe("Shopify listing data", () => {
     expect(listing.product).toMatchObject({
       id: 123,
       status: "active",
+      online_store_url: "https://example.com/products/test-ipad",
       created_at: "2026-12-08T22:25:00Z",
       images: [{ id: 20, position: 1 }],
       variants: [{

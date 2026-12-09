@@ -56,6 +56,7 @@ export interface ShopifyProduct {
   vendor: string;
   body_html: string | null;
   handle?: string;
+  online_store_url?: string | null;
   status?: string;
   tags?: string;
   images: ShopifyImage[];
@@ -729,6 +730,7 @@ interface ListingProduct {
   productType: string;
   vendor: string;
   handle: string;
+  onlineStoreUrl: string | null;
   status: string;
   tags: string[];
   seo: { title: string | null; description: string | null };
@@ -780,7 +782,7 @@ export async function getShopifyListingData(productId: string): Promise<ShopifyL
     `query ProductForListing($id: ID!, $after: String) {
       shop { myshopifyDomain primaryDomain { host } }
       product(id: $id) {
-        legacyResourceId title createdAt updatedAt descriptionHtml productType vendor handle status tags seo { title description }
+        legacyResourceId title createdAt updatedAt descriptionHtml productType vendor handle onlineStoreUrl status tags seo { title description }
         ${Object.values(LISTING_CONNECTIONS).join("\n")}
       }
     }`,
@@ -807,6 +809,7 @@ export async function getShopifyListingData(productId: string): Promise<ShopifyL
       vendor: product.vendor,
       body_html: product.descriptionHtml,
       handle: product.handle,
+      online_store_url: product.onlineStoreUrl ?? null,
       status: product.status.toLowerCase(),
       tags: product.tags.join(", "),
       metafields_global_title_tag: product.seo.title,
