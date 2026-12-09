@@ -146,7 +146,7 @@ export async function POST(req: NextRequest) {
       // period (INSTAGRAM_POST_DELAY_SECONDS) before actually posting, to
       // let a merchant's in-progress multi-photo upload finish landing, and
       // that wait must not hold up this webhook response.
-      autoPostProductToInstagram(productId).catch(() => {
+      autoPostProductToInstagram(productId, product.created_at).catch(() => {
         /* autoPostProductToInstagram already logs its own failures */
       });
 

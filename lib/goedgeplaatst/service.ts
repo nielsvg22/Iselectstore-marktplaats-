@@ -5,6 +5,7 @@
 // STAP 10).
 
 import { query } from "../db";
+import { isNewEnoughForPlacement } from "../shopify/placementCutoff";
 import { getGoedgeplaatstConfig, isGoedgeplaatstMockMode, manufacturerConfigured } from "./config";
 import { goedgeplaatstRequest, GoedgeplaatstApiError, GoedgeplaatstConfigError } from "./client";
 import { getOutboundIp, OutboundIpResult } from "./outboundIp";
@@ -232,16 +233,13 @@ async function upsertLink(params: {
   );
 }
 
-const SHOPIFY_PRODUCT_CREATED_AT_CUTOFF = Date.parse("2026-12-08T22:25:00+01:00");
-
 // Remember the most recently confirmed title for active webhook traffic.
 // After a restart or eviction, the next update checks the remote concept.
 const confirmedConceptTitles = new Map<number, { title: string; updatedAt: number }>();
 
 export async function syncConceptTitle(product: { id: number; title: string; created_at?: string; updated_at?: string; status?: string }): Promise<void> {
   if (product.status !== "active") return;
-  const createdAt = Date.parse(product.created_at ?? "");
-  if (!Number.isFinite(createdAt) || createdAt < SHOPIFY_PRODUCT_CREATED_AT_CUTOFF) return;
+  if (!isNewEnoughForPlacement(product.created_at)) return;
 
   const config = getGoedgeplaatstConfig();
   if (isGoedgeplaatstMockMode() || !config.userId) return;
@@ -329,7 +327,7 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
     if (!Number.isFinite(createdAt)) {
       throw new GoedgeplaatstConfigError("De aanmaaktijd van dit Shopify-product kon niet worden vastgesteld.");
     }
-    if (createdAt < SHOPIFY_PRODUCT_CREATED_AT_CUTOFF) {
+    if (!isNewEnoughForPlacement(params.preview?.shopifyCreatedAt)) {
       throw new GoedgeplaatstConfigError("Dit Shopify-product is aangemaakt vóór 8 december 2026 om 22:25 Nederlandse tijd en mag niet naar GoedGeplaatst.");
     }
   }

@@ -171,7 +171,7 @@ export async function POST(req: NextRequest) {
       // Deliberately NOT awaited — see the matching comment in
       // app/api/webhooks/products-create/route.ts for why (the function's
       // own grace-period delay must not hold up this webhook response).
-      autoPostProductToInstagram(productId).catch(() => {
+      autoPostProductToInstagram(productId, product.created_at).catch(() => {
         /* autoPostProductToInstagram already logs its own failures */
       });
 

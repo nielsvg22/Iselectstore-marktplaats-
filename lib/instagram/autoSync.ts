@@ -1,3 +1,4 @@
+import { isNewEnoughForPlacement } from "../shopify/placementCutoff";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { postToInstagram } from "./service";
 import { buildInstagramCaption } from "./captionBuilder";
@@ -52,8 +53,9 @@ function toInstagramSafeImageUrl(url: string): string {
  *    which is how this stays pointed at a harmless test account until the
  *    real one's credentials are deliberately swapped in.
  */
-export async function autoPostProductToInstagram(shopifyProductId: string): Promise<void> {
+export async function autoPostProductToInstagram(shopifyProductId: string, createdAt?: string): Promise<void> {
   if (process.env.INSTAGRAM_AUTO_POST_ENABLED === "false") return;
+  if (createdAt !== undefined && !isNewEnoughForPlacement(createdAt)) return;
 
   let claimed = false;
   try {
@@ -95,6 +97,10 @@ export async function autoPostProductToInstagram(shopifyProductId: string): Prom
     }
 
     const preview = await buildProductPreview(shopifyProductId);
+    if (!isNewEnoughForPlacement(preview.shopifyCreatedAt) || preview.shopifyStatus !== "active") {
+      await query("DELETE FROM instagram_post WHERE shopify_product_id = $1", [shopifyProductId]);
+      return;
+    }
     if (!preview.validation.publishable) {
       await query("DELETE FROM instagram_post WHERE shopify_product_id = $1", [shopifyProductId]);
       await logSync({
