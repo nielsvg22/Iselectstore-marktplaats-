@@ -9,6 +9,7 @@ import { generateMarktplaatsDescription, readDescriptionNumbers } from "./descri
 import { runPreflightValidation, ValidationResult } from "./validator";
 import { buildMarktplaatsPayload } from "./payloadBuilder";
 import { query } from "../db";
+import { getStorefrontBase } from "../../services/inventory/notificationService";
 
 export interface ProductPreview {
   shopifyProductId: string;
@@ -117,7 +118,15 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   const rawBarcode = product.variants[0]?.barcode ?? null;
   const ean = rawBarcode && rawBarcode.trim().length > 0 ? rawBarcode.trim() : null;
 
-  const productUrl = product.online_store_url ?? null;
+  // `product.online_store_url` is a known-unreliable Shopify REST field —
+  // it comes back null for most fetches regardless of whether the product
+  // is actually published (confirmed: this silently sent no "url" to
+  // GoedGeplaatst, which then fell back to the account's generic website
+  // link on the live ad instead of linking to this specific product).
+  // Build it ourselves from the storefront domain + handle instead, same
+  // as lib/marktplaats/feedBuilder.ts already does.
+  const storefrontBase = getStorefrontBase();
+  const productUrl = product.handle && storefrontBase ? `${storefrontBase}/products/${product.handle}` : null;
 
   const validation = runPreflightValidation({
     template,
