@@ -29,6 +29,7 @@ function formatLine(key: string, value: string): string | null {
   if (field?.kind === "boolean") {
     return value === "true" ? `${label}: ja` : null; // skip when false/empty
   }
+  if (key === "cosmetic_highlight") return value.trim();
   if (key === "battery_percentage") return `Batterijconditie: ${value}%`;
   if (key === "warranty_months") return `Garantie: ${value} maanden`;
   if (key === "cycle_count") return `Cycli: ${value}`;

@@ -34,6 +34,12 @@ describe("Marktplaats description generator", () => {
     expect(desc.match(/Lager bieden heeft geen zin\./g)?.length).toBe(1);
   });
 
+  it("shows a cosmetic highlight without the internal field label", () => {
+    const desc = generateMarktplaatsDescription(PRODUCT_TEMPLATES.iPad, { cosmetic_highlight: "Krasvrij" }, "iPad", null);
+    expect(desc.split("\n")).toContain("- Krasvrij");
+    expect(desc).not.toContain("Cosmetische highlight");
+  });
+
   it("uses the custom description verbatim when set", () => {
     const template = PRODUCT_TEMPLATES.iPhone;
     const desc = generateMarktplaatsDescription(template, {}, "iPhone 15 Pro", null, "Mijn eigen beschrijving");
