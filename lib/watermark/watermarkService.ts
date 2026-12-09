@@ -27,8 +27,12 @@ import { logSync } from "../logging";
 // behind after that restore.
 const SKIP_FILENAME_PREFIXES = ["verkocht-", "wm-"];
 
+function imageFilename(src: string): string {
+  return src.split("?")[0].split("/").pop() ?? "";
+}
+
 function shouldSkipByFilename(src: string): boolean {
-  const filename = src.split("/").pop()?.split("?")[0] ?? "";
+  const filename = imageFilename(src);
   return SKIP_FILENAME_PREFIXES.some((prefix) => filename.startsWith(prefix));
 }
 
@@ -39,18 +43,29 @@ async function fetchImageBuffer(url: string): Promise<Buffer> {
   return Buffer.from(arrayBuffer);
 }
 
-async function watermarkOneImage(productId: string, image: ShopifyImage): Promise<void> {
-  const originalBuffer = await fetchImageBuffer(image.src);
-  const watermarkedBuffer = await applyWatermark(originalBuffer);
-  const newImage = await addProductImage(productId, watermarkedBuffer, `wm-${image.id}.jpg`);
+async function watermarkOneImage(productId: string, image: ShopifyImage): Promise<boolean> {
+  const latest = await getProduct(productId);
+  const original = latest.images.find(({ id }) => id === image.id);
+  if (!original) return false;
+
+  // If a prior attempt uploaded the file but failed to move it or remove
+  // the source, complete the replacement using that existing upload.
+  const sourcePattern = new RegExp(`^wm-${original.id}(?:_[^.]*)?\\.jpg$`, "i");
+  let newImage = latest.images.find(({ src }) => sourcePattern.test(imageFilename(src)));
+  if (!newImage) {
+    const originalBuffer = await fetchImageBuffer(original.src);
+    const watermarkedBuffer = await applyWatermark(originalBuffer);
+    newImage = await addProductImage(productId, watermarkedBuffer, `wm-${original.id}.jpg`);
+  }
 
   // Put the watermarked version where the original was, then remove the
   // original — in that order, so a failure here never leaves the product
   // with neither image.
-  await setImagePosition(productId, newImage.id, image.position);
-  await deleteProductImage(productId, image.id);
+  await setImagePosition(productId, newImage.id, original.position);
+  await deleteProductImage(productId, original.id);
 
-  await markWatermarked(String(newImage.id), productId, String(image.id), image.src);
+  await markWatermarked(String(newImage.id), productId, String(original.id), original.src);
+  return true;
 }
 
 /** Watermarks every not-yet-watermarked image on a product. Safe to call concurrently and repeatedly
@@ -86,7 +101,10 @@ export async function watermarkProductImages(productId: string, product?: Shopif
     }
 
     try {
-      await watermarkOneImage(productId, image);
+      if (!await watermarkOneImage(productId, image)) {
+        skipped++;
+        continue;
+      }
       processed++;
       await logSync({ shopifyProductId: productId, action: "watermark_applied", message: `image=${id}` });
     } catch (err) {
