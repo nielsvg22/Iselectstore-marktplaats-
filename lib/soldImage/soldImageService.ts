@@ -3,10 +3,10 @@
 // touching the original image until the new one is generated and uploaded
 // successfully. All state transitions go through stateService so retries
 // stay idempotent.
-import { getProduct, addProductImage, setImagePosition, deleteProductImage } from "../shopify/client";
+import { getProduct, getProductIdsWithStock, addProductImage, setImagePosition, deleteProductImage } from "../shopify/client";
 import { getSoldImageSettings } from "./settingsService";
-import { getDueStates, getDueMarketplaceImageUpdates, finishMarketplaceImageUpdate, getSoldImageState, markApplied, markError, markRestored, claimForApply, claimForRestore } from "./stateService";
-import { isSoldOut } from "./detectSoldOut";
+import { getDueStates, getDueMarketplaceImageUpdates, finishMarketplaceImageUpdate, getSoldImageState, markApplied, markError, markRestored, claimForApply, claimForRestore, markRestoring, getProductsWithSoldImages, deferSoldImageRestore, cancelSoldImageRestore } from "./stateService";
+import { isBackInStock, isSoldOut } from "./detectSoldOut";
 import { applySoldOverlay } from "./overlay";
 import { logSync } from "../logging";
 import { syncSoldImageToMarktplaats } from "../goedgeplaatst/autoSync";
@@ -63,19 +63,29 @@ async function processApply(state: SoldImageState): Promise<void> {
 async function processRestore(state: SoldImageState): Promise<void> {
   const productId = state.shopifyProductId;
 
-  if (state.originalImageId) {
-    await setImagePosition(productId, Number(state.originalImageId), 1);
-  }
-  if (state.soldImageId) {
-    // The generated image is derived, not original data — safe to remove once restored.
-    await deleteProductImage(productId, Number(state.soldImageId));
+  const product = await getProduct(productId);
+  if (!isBackInStock(product)) {
+    await cancelSoldImageRestore(productId);
+    return;
   }
 
-  await markRestored(productId);
+  const originalImages = product.images.filter((image) =>
+    String(image.id) !== state.soldImageId && !new URL(image.src).pathname.split("/").pop()?.startsWith("verkocht-")
+  );
+  const original = originalImages.find((image) => String(image.id) === state.originalImageId)
+    ?? originalImages.find((image) => new URL(image.src).pathname.split("/").pop()?.startsWith(`wm-${state.originalImageId}.`))
+    ?? originalImages[0];
+  if (!original) throw new Error("Geen productfoto zonder verkocht-sticker gevonden.");
+
+  if (original.position !== 1) await setImagePosition(productId, original.id, 1);
+  const sticker = product.images.find((image) => String(image.id) === state.soldImageId);
+  if (sticker) await deleteProductImage(productId, sticker.id);
+
+  await markRestored(productId, original.src);
   await logSync({
     shopifyProductId: productId,
     action: "sold_image_restored",
-    message: `original=${state.originalImageId}`,
+    message: `original=${original.id}`,
   });
 }
 
@@ -93,7 +103,11 @@ async function processOne(state: SoldImageState): Promise<void> {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await markError(state.shopifyProductId, message);
+    if (state.status === "restoring") {
+      await deferSoldImageRestore(state.shopifyProductId, message);
+    } else {
+      await markError(state.shopifyProductId, message);
+    }
     await logSync({ shopifyProductId: state.shopifyProductId, action: "sold_image_error", message });
     throw err;
   }
@@ -107,8 +121,18 @@ export function runDueSoldImageJobs() {
 }
 
 async function processDueSoldImageJobs(): Promise<{ processed: number; errors: number }> {
-  const due = await getDueStates();
   let errors = 0;
+  try {
+    const candidates = await getProductsWithSoldImages();
+    for (let index = 0; index < candidates.length; index += 100) {
+      const inStock = await getProductIdsWithStock(candidates.slice(index, index + 100));
+      for (const productId of inStock) await markRestoring(productId);
+    }
+  } catch (error) {
+    errors++;
+    console.error("[sold-images] stock reconciliation failed", error);
+  }
+  const due = await getDueStates();
   for (const state of due) {
     try {
       await processOne(state);

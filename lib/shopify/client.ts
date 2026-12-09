@@ -682,6 +682,19 @@ async function shopifyGraphQL<T = any>(query: string, variables?: Record<string,
   return json.data as T;
 }
 
+export async function getProductIdsWithStock(productIds: string[]): Promise<string[]> {
+  const { nodes } = await shopifyGraphQL<{
+    nodes: ({ legacyResourceId: string; totalInventory: number | null } | null)[];
+  }>(`query SoldImageRestock($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product { legacyResourceId totalInventory }
+    }
+  }`, { ids: productIds.map((id) => `gid://shopify/Product/${id}`) });
+  return nodes.flatMap((product) => product && (product.totalInventory ?? 0) > 0
+    ? [product.legacyResourceId]
+    : []);
+}
+
 export async function duplicateProductAsDraft(productId: string, title: string): Promise<
   { ok: true; id: string; adminUrl: string } | { ok: false; message: string }
 > {

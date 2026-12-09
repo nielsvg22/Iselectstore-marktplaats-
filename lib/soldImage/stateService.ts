@@ -84,7 +84,7 @@ export async function markPending(shopifyProductId: string, applyAfter: Date): P
      VALUES ($1, 'pending', now(), $2)
      ON CONFLICT (shopify_product_id) DO UPDATE SET
        status = 'pending', out_of_stock_detected_at = now(), apply_after = $2, last_error = NULL, updated_at = now()
-     WHERE sold_image_state.status IN ('none', 'restored', 'error')`,
+     WHERE sold_image_state.status IN ('none', 'restored', 'error') AND sold_image_state.sold_image_id IS NULL`,
     [shopifyProductId, applyAfter.toISOString()]
   );
 }
@@ -113,7 +113,7 @@ export async function claimForApply(shopifyProductId: string): Promise<boolean> 
 export async function claimForRestore(shopifyProductId: string): Promise<boolean> {
   const rows = await query<{ shopify_product_id: string }>(
     `UPDATE sold_image_state SET status = 'restoring_now', updated_at = now()
-     WHERE shopify_product_id = $1 AND status = 'restoring'
+     WHERE shopify_product_id = $1 AND status = 'restoring' AND (apply_after IS NULL OR apply_after <= now())
      RETURNING shopify_product_id`,
     [shopifyProductId]
   );
@@ -123,8 +123,8 @@ export async function claimForRestore(shopifyProductId: string): Promise<boolean
 /** Marks a product as back in stock, pending restoration of the original image. No-op unless it's currently applied. */
 export async function markRestoring(shopifyProductId: string): Promise<void> {
   await query(
-    `UPDATE sold_image_state SET status = 'restoring', last_error = NULL, updated_at = now()
-     WHERE shopify_product_id = $1 AND status = 'applied'`,
+    `UPDATE sold_image_state SET status = 'restoring', apply_after = NULL, last_error = NULL, updated_at = now()
+     WHERE shopify_product_id = $1 AND status IN ('applied', 'error') AND sold_image_id IS NOT NULL`,
     [shopifyProductId]
   );
 }
@@ -140,13 +140,37 @@ export async function markApplied(shopifyProductId: string, originalImageId: str
   );
 }
 
-export async function markRestored(shopifyProductId: string): Promise<void> {
+export async function getProductsWithSoldImages(): Promise<string[]> {
+  const rows = await query<{ shopify_product_id: string }>(
+    "SELECT shopify_product_id FROM sold_image_state WHERE status IN ('applied', 'error') AND sold_image_id IS NOT NULL"
+  );
+  return rows.map((row) => row.shopify_product_id);
+}
+
+export async function deferSoldImageRestore(shopifyProductId: string, message: string): Promise<void> {
+  await query(
+    `UPDATE sold_image_state
+        SET status = 'restoring', apply_after = now() + interval '5 minutes', last_error = $2, updated_at = now()
+      WHERE shopify_product_id = $1 AND status = 'restoring_now'`,
+    [shopifyProductId, message]
+  );
+}
+
+export async function cancelSoldImageRestore(shopifyProductId: string): Promise<void> {
+  await query(
+    `UPDATE sold_image_state SET status = 'applied', apply_after = NULL, updated_at = now()
+      WHERE shopify_product_id = $1 AND status = 'restoring_now'`,
+    [shopifyProductId]
+  );
+}
+
+export async function markRestored(shopifyProductId: string, coverUrl: string): Promise<void> {
   await ensureMarketplaceSchema();
   await query(
     `UPDATE sold_image_state SET
-       status = 'restored', sold_image_id = NULL, sold_image_src = NULL, restored_at = now(), marketplace_sync_after = clock_timestamp(), last_error = NULL, updated_at = now()
+       status = 'restored', original_image_src = $2, sold_image_id = NULL, sold_image_src = NULL, restored_at = now(), marketplace_sync_after = clock_timestamp(), last_error = NULL, updated_at = now()
      WHERE shopify_product_id = $1`,
-    [shopifyProductId]
+    [shopifyProductId, coverUrl]
   );
 }
 

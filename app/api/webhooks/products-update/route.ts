@@ -73,13 +73,13 @@ export async function POST(req: NextRequest) {
   if (isSoldOut(product)) {
     // Only schedule if this product isn't already pending/applied — markPending
     // itself is a no-op in that case too, this just avoids a redundant log line.
-    if (!existing || existing.status === "none" || existing.status === "restored" || existing.status === "error") {
+    if (!existing || existing.status === "none" || existing.status === "restored" || (existing.status === "error" && !existing.soldImageId)) {
       const settings = await getSoldImageSettings();
       const applyAfter = new Date(Date.now() + settings.delayHours * 60 * 60 * 1000);
       await markPending(productId, applyAfter);
       await logSync({ shopifyProductId: productId, action: "sold_image_scheduled", message: `applyAfter=${applyAfter.toISOString()}` });
     }
-  } else if (isBackInStock(product) && existing?.status === "applied") {
+  } else if (isBackInStock(product) && existing?.soldImageId && (existing.status === "applied" || existing.status === "error")) {
     await markRestoring(productId);
     await logSync({ shopifyProductId: productId, action: "sold_image_restore_scheduled" });
   }
