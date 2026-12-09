@@ -86,10 +86,12 @@ interface AutoSyncOptions {
  * other step in this best-effort sync — it never breaks the webhook.
  */
 export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: AutoSyncOptions): Promise<void> {
+  if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return;
   return withProductLock(shopifyProductId, () => runAutoCreateGoedgeplaatstConceptAd(shopifyProductId, options));
 }
 
 export async function autoSyncGoedgeplaatstTitle(product: ShopifyListingData["product"]): Promise<void> {
+  if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return;
   await withProductLock(String(product.id), () => syncConceptTitle(product)).catch((error: unknown) =>
     logGoedgeplaatstSync({
       linkKey: `shopify:${product.id}`,
