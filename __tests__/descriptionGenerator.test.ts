@@ -3,7 +3,7 @@ import { PRODUCT_TEMPLATES } from "@/lib/templates/registry";
 import { generateMarktplaatsDescription } from "@/lib/marktplaats/descriptionGenerator";
 
 describe("Marktplaats description generator", () => {
-  it("skips empty fields and includes filled ones (MacBook example from spec)", () => {
+  it("omits generated specifications and preserves cosmetic notes and accessories", () => {
     const template = PRODUCT_TEMPLATES.MacBook;
     const data = {
       ram_gb: "18",
@@ -18,9 +18,10 @@ describe("Marktplaats description generator", () => {
 
     const desc = generateMarktplaatsDescription(template, data, "MacBook Pro 14\" M3 Pro 18GB 512GB", null);
 
-    expect(desc).toContain("Batterijconditie: 94%");
-    expect(desc).toContain("Garantie: 12 maanden");
-    expect(desc).toContain("Cycli: 87");
+    expect(desc).not.toContain("Specificaties:");
+    expect(desc).not.toContain("Batterijconditie: 94%");
+    expect(desc).not.toContain("Garantie: 12 maanden");
+    expect(desc).not.toContain("Cycli: 87");
     expect(desc).toContain("Lichte gebruikssporen aan de onderzijde.");
     expect(desc).toContain("Originele oplader.");
     expect(desc).toContain("Alle foto's zijn van het daadwerkelijke apparaat.");
@@ -34,9 +35,10 @@ describe("Marktplaats description generator", () => {
     expect(desc.match(/Lager bieden heeft geen zin\./g)?.length).toBe(1);
   });
 
-  it("shows a cosmetic highlight without the internal field label", () => {
-    const desc = generateMarktplaatsDescription(PRODUCT_TEMPLATES.iPad, { cosmetic_highlight: "Krasvrij", condition: "Zeer nette staat" }, "iPad", null);
-    expect(desc.split("\n")).toContain("- Krasvrij");
+  it("omits a correction notice and its empty heading", () => {
+    const desc = generateMarktplaatsDescription(PRODUCT_TEMPLATES.iPad, { cosmetic_notes: "LET OP — controleer: Model was 'MacBook Neo' — gecorrigeerd naar geldige optie 'MacBook'." }, "iPad", null);
+    expect(desc).not.toContain("LET OP");
+    expect(desc).not.toContain("Uiterlijke staat:");
     expect(desc).not.toContain("Cosmetische highlight");
     expect(desc).not.toContain("Zeer nette staat");
   });

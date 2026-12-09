@@ -113,7 +113,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   // Shopify can copy structured fields when duplicating a product. Use the
   // saved title for GoedGeplaatst so those fields cannot restore the old title.
   const goedgeplaatstTitle = product.title.trim() || marktplaatsTitle;
-  const marktplaatsDescription = generateMarktplaatsDescription(template, data, shopifyTitle, product.body_html, overrides.customDescription);
+  const marktplaatsDescription = generateMarktplaatsDescription(template, data, goedgeplaatstTitle, product.body_html, overrides.customDescription);
 
   const { mapping, attributes, source } = await getAttributesForProductType(product.product_type);
   const attributeResults = await mapProductToAttributes(template, data, mapping.l2CategoryId, attributes);

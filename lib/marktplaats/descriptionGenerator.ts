@@ -1,5 +1,4 @@
 import { ProductTemplate } from "../templates/types";
-import { FIELD_LIBRARY } from "../templates/types";
 
 /**
  * Zet Shopify's eigen product-body_html (vrije-tekst HTML die Twan zelf
@@ -23,43 +22,19 @@ function shopifyBodyHtmlToText(html: string): string {
     .trim();
 }
 
-function formatLine(key: string, value: string): string | null {
-  const field = FIELD_LIBRARY[key];
-  const label = field?.label ?? key;
-  if (field?.kind === "boolean") {
-    return value === "true" ? `${label}: ja` : null; // skip when false/empty
-  }
-  if (key === "cosmetic_highlight") return value.trim();
-  if (key === "battery_percentage") return `Batterijconditie: ${value}%`;
-  if (key === "warranty_months") return `Garantie: ${value} maanden`;
-  if (key === "cycle_count") return `Cycli: ${value}`;
-  return `${label}: ${value}`;
+function removeInternalCorrectionNotices(text: string): string {
+  return text.replace(/^[ \t]*(?:•[ \t]*)?(?:<b>)?LET OP[ \t]*[—–-][ \t]*controleer:[^\r\n]*(?:\r?\n|$)/gim, "").trim();
 }
 
-/**
- * Marktplaats description generator. Never a blind copy of the Shopify
- * description — built from structured fields, skipping anything empty.
- */
 export function generateMarktplaatsDescription(
-  template: ProductTemplate,
+  _template: ProductTemplate,
   data: Record<string, string>,
   shopifyTitle: string,
   shopifyBodyHtml: string | null,
   customDescription?: string
 ): string {
-  if (customDescription && customDescription.trim().length > 0) {
-    return customDescription.trim();
-  }
-
-  const specLines: string[] = [];
-  for (const key of template.marktplaatsDescriptionFields) {
-    if (key === "cosmetic_notes" || key === "accessories") continue; // handled separately below
-    if (key === "condition" && data.cosmetic_highlight?.trim()) continue;
-    const value = data[key];
-    if (!value || value.trim().length === 0) continue;
-    const line = formatLine(key, value);
-    if (line) specLines.push(`- ${line}`);
-  }
+  const manual = removeInternalCorrectionNotices(customDescription ?? "");
+  if (manual) return manual;
 
   // Expliciete wens (2026-12-08): "Vaste prijs! Lager bieden heeft geen zin."
   // moet de allereerste zin van de hele advertentie zijn, vóór zelfs de
@@ -67,11 +42,7 @@ export function generateMarktplaatsDescription(
   // voorheen (die regel staat daarom niet meer dubbel in de footer).
   const sections: string[] = ["<b>Vaste prijs!</b> Lager bieden heeft geen zin.", "", shopifyTitle, ""];
 
-  if (specLines.length > 0) {
-    sections.push("Specificaties:", ...specLines, "");
-  }
-
-  const cosmetic = data.cosmetic_notes;
+  const cosmetic = removeInternalCorrectionNotices(data.cosmetic_notes ?? "");
   if (cosmetic && cosmetic.trim().length > 0) {
     sections.push("<b>Uiterlijke staat:</b>", cosmetic.trim(), "");
   }
@@ -82,7 +53,7 @@ export function generateMarktplaatsDescription(
   }
 
   if (shopifyBodyHtml && shopifyBodyHtml.trim().length > 0) {
-    const plain = shopifyBodyHtmlToText(shopifyBodyHtml);
+    const plain = removeInternalCorrectionNotices(shopifyBodyHtmlToText(shopifyBodyHtml));
     if (plain.length > 0) sections.push(plain, "");
   }
 
