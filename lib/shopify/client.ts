@@ -681,6 +681,18 @@ async function shopifyGraphQL<T = any>(query: string, variables?: Record<string,
   return json.data as T;
 }
 
+export async function getProductDescriptionByHandle(handle: string): Promise<{ title: string; descriptionHtml: string } | null> {
+  const { productByIdentifier } = await shopifyGraphQL<{
+    productByIdentifier: { title: string; descriptionHtml: string } | null;
+  }>(
+    `query SourceProduct($handle: String!) {
+      productByIdentifier(identifier: { handle: $handle }) { title descriptionHtml }
+    }`,
+    { handle }
+  );
+  return productByIdentifier;
+}
+
 interface ShopifyConnection<T> {
   nodes: T[];
   pageInfo: { hasNextPage: boolean; endCursor: string | null };

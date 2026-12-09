@@ -4,6 +4,7 @@ import { getShopifyListingData, hasPositiveInventory, setProductSeo } from "@/li
 import { buildSeoTitle, buildSeoDescription } from "@/lib/shopify/seo";
 import { watermarkProductImages } from "@/lib/watermark/watermarkService";
 import { logSync } from "@/lib/logging";
+import { syncDuplicateCosmeticDescription } from "@/services/shopify/syncDuplicateCosmeticDescription";
 import { syncDescriptionNumbers } from "@/services/shopify/syncDescriptionNumbers";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
 import { checkProductObjectAndNotify } from "@/services/inventory/notificationService";
@@ -42,6 +43,10 @@ export async function POST(req: NextRequest) {
 
   const listingData = await getShopifyListingData(productId);
   const { product, customFields } = listingData;
+  await syncDuplicateCosmeticDescription(product).catch((error: unknown) =>
+    logSync({ shopifyProductId: productId, action: "duplicate_cosmetic_sync_error", message: String(error) }).catch(() => {})
+  );
+
   await syncDescriptionNumbers(listingData).catch((error: unknown) =>
     logSync({ shopifyProductId: productId, action: "description_metafields_error", message: String(error) }).catch(() => {})
   );
