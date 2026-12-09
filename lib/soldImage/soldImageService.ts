@@ -113,17 +113,33 @@ export async function runDueSoldImageJobs(): Promise<{ processed: number; errors
   return { processed: due.length, errors };
 }
 
+export type ProcessProductNowResult = "applied" | "restored" | "none";
+
 /**
  * Called directly from the webhook for the "direct" (0-hour delay) and
  * restore cases so those don't have to wait for the once-a-day cron
  * (Vercel Hobby plan only allows daily cron schedules). Silently does
  * nothing if the product isn't actually due yet (e.g. a configured delay) —
  * the daily cron remains the fallback for that case.
+ *
+ * Returns which image change (if any) it actually made this call, so the
+ * webhook handler can force a GoedGeplaatst image resync for the cases that
+ * change the product's photos but fall outside its normal
+ * hasPositiveInventory() gate (an out-of-stock product getting its "sold"
+ * sticker is, by definition, out of stock).
  */
-export async function processProductNow(productId: string): Promise<void> {
+export async function processProductNow(productId: string): Promise<ProcessProductNowResult> {
   const state = await getSoldImageState(productId);
-  if (!state) return;
-  if (state.status === "pending" && state.applyAfter && new Date(state.applyAfter) > new Date()) return;
-  if (state.status !== "pending" && state.status !== "restoring") return;
+  if (!state) return "none";
+  if (state.status === "pending" && state.applyAfter && new Date(state.applyAfter) > new Date()) return "none";
+  if (state.status !== "pending" && state.status !== "restoring") return "none";
+  const intent = state.status === "pending" ? "applied" : "restored";
   await processOne(state);
+  // processOne can skip/no-op this (lost claim, product restocked again
+  // between the webhook firing and this call, upload error) — confirm the
+  // state actually landed before reporting it as done.
+  const after = await getSoldImageState(productId);
+  if (intent === "applied" && after?.status === "applied") return "applied";
+  if (intent === "restored" && after?.status === "restored") return "restored";
+  return "none";
 }
