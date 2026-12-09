@@ -21,7 +21,7 @@ import { watermarkProductImages } from "@/lib/watermark/watermarkService";
 import { getShopifyListingData, hasPositiveInventory } from "@/lib/shopify/client";
 import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 import { logSync } from "@/lib/logging";
-import { syncDuplicateCosmeticDescription } from "@/services/shopify/syncDuplicateCosmeticDescription";
+import { syncDuplicateProductDescription } from "@/services/shopify/syncDuplicateCosmeticDescription";
 import { syncDescriptionNumbers } from "@/services/shopify/syncDescriptionNumbers";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
 import { checkProductObjectAndNotify } from "@/services/inventory/notificationService";
@@ -59,8 +59,8 @@ export async function POST(req: NextRequest) {
 
   const [listingData, existing] = await Promise.all([getShopifyListingData(productId), getSoldImageState(productId)]);
   const { product, customFields } = listingData;
-  await syncDuplicateCosmeticDescription(product).catch((error: unknown) =>
-    logSync({ shopifyProductId: productId, action: "duplicate_cosmetic_sync_error", message: String(error) }).catch(() => {})
+  await syncDuplicateProductDescription(listingData).catch((error: unknown) =>
+    logSync({ shopifyProductId: productId, action: "duplicate_description_sync_error", message: String(error) }).catch(() => {})
   );
 
   await syncDescriptionNumbers(listingData).catch((error: unknown) =>

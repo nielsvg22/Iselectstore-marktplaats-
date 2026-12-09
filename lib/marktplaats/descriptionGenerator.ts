@@ -30,7 +30,7 @@ export function readDescriptionNumbers(html: string | null): Record<string, stri
   const values: Record<string, string> = {};
   const description = removeInternalCorrectionNotices(shopifyBodyHtmlToText(html ?? ""));
   for (const formatted of description.split("\n")) {
-    const line = formatted.replace(/<\/?b>/gi, "").replace(/^•\s*/, "");
+    const line = formatted.replace(/<\/?b>/gi, "").replace(/&nbsp;/gi, " ").replace(/^•\s*/, "");
     if (/(?:^batterij\s*:|batterij(?:conditie|capaciteit)|opgeladen|laadcycli)/i.test(line)) {
       const percent = line.match(/\b(100|[1-9]?\d)\s*%/)?.[1];
       const cycles = line.match(/\b(\d+)\s*(?:x|×|keer)\s*opgeladen|\b(\d+)\s+laadcycli\b/i);

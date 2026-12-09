@@ -1,4 +1,6 @@
-import { getProduct, getProductDescriptionByHandle, type ShopifyProduct, updateProduct } from "@/lib/shopify/client";
+import { readDescriptionNumbers } from "@/lib/marktplaats/descriptionGenerator";
+import { MKT_NAMESPACE } from "@/lib/shopify/metafields";
+import { getProduct, getProductDescriptionByHandle, setProductMetafields, type ShopifyListingData, updateProduct } from "@/lib/shopify/client";
 
 const copyHandleSuffix = /-(?:kopie|copy)(?:-\d+)?$/i;
 
@@ -29,19 +31,82 @@ export function replaceCopiedCosmeticLine(title: string, description: string, so
   return description.slice(0, start) + label + value + description.slice(start + copied[3].length);
 }
 
-export async function syncDuplicateCosmeticDescription(product: ShopifyProduct): Promise<void> {
+const batteryMarker = "duplicate_battery_sync_owner";
+const titleBatteryPattern = /(\/\s*)(100|[1-9]?\d)(\s*%\s*batt(?:erij(?:conditie|capaciteit)?)?\.?)(?=\s*(?:\/|\((?:kopie|copy)\)\s*$|$))/i;
+const copyNameSuffix = /\s*\((?:kopie|copy)\)\s*$/i;
+
+function batteryLine(html: string) {
+  const lines = [...html.matchAll(/(<(li|p)\b[^>]*>)([^]*?)(<\/\2\s*>)/gi)]
+    .filter((match) => readDescriptionNumbers(match[0]).battery_percentage);
+  return lines.length === 1 ? lines[0] : undefined;
+}
+
+export function syncCopiedBattery(
+  title: string,
+  description: string,
+  source: { title: string; descriptionHtml: string },
+  initialized: boolean
+): { title: string; description: string; resolved: boolean } {
+  const currentTitleBattery = title.match(titleBatteryPattern)?.[2];
+  const currentLine = batteryLine(description);
+  const currentBattery = currentLine && readDescriptionNumbers(currentLine[0]).battery_percentage;
+  if (!currentBattery || currentTitleBattery === currentBattery) return { title, description, resolved: false };
+
+  const sourceLine = batteryLine(source.descriptionHtml);
+  const sourceTitleBattery = source.title.match(titleBatteryPattern)?.[2];
+  if (!initialized && currentTitleBattery && currentTitleBattery !== sourceTitleBattery &&
+      currentLine && sourceLine && currentLine[3] === sourceLine[3]) {
+    const start = currentLine.index! + currentLine[1].length;
+    const updatedLine = currentLine[3].replace(/(<[^>]*>)|\b(100|[1-9]?\d)([ \t]*(?:&nbsp;|\u00a0)?[ \t]*%)/gi,
+      (match: string, tag: string | undefined, percent: string | undefined, suffix: string | undefined) =>
+        !tag && percent === currentBattery ? currentTitleBattery + suffix : match
+    );
+    if (updatedLine !== currentLine[3]) {
+      return {
+        title,
+        description: description.slice(0, start) + updatedLine + description.slice(start + currentLine[3].length),
+        resolved: true,
+      };
+    }
+  }
+
+  if (currentTitleBattery) {
+    return { title: title.replace(titleBatteryPattern, (_match, prefix, _percent, suffix) => prefix + currentBattery + suffix), description, resolved: true };
+  }
+  const copySuffix = title.match(copyNameSuffix)?.[0] ?? "";
+  const baseTitle = title.replace(copyNameSuffix, "").trimEnd();
+  return { title: `${baseTitle} /${currentBattery}% batt${copySuffix}`, description, resolved: true };
+}
+
+export async function syncDuplicateProductDescription({ product, structuredFields }: ShopifyListingData): Promise<void> {
   const handle = product.handle ?? "";
   const description = product.body_html ?? "";
-  if (!copyHandleSuffix.test(handle) || !/^krasvrij/i.test(cosmeticClause(product.title)) || !description) return;
+  if (!copyHandleSuffix.test(handle) || !description) return;
 
+  const originalTitle = product.title;
+  const productId = String(product.id);
+  const initialized = structuredFields[batteryMarker] === productId;
   const source = await getProductDescriptionByHandle(handle.replace(copyHandleSuffix, ""));
-  if (!source) return;
-  const updated = replaceCopiedCosmeticLine(product.title, description, source.title, source.descriptionHtml);
-  if (updated === description) return;
+  if (!source && !initialized) return;
+  const cosmetics = source
+    ? replaceCopiedCosmeticLine(originalTitle, description, source.title, source.descriptionHtml)
+    : description;
+  const battery = syncCopiedBattery(originalTitle, cosmetics, source ?? { title: "", descriptionHtml: "" }, initialized);
+  if (battery.title === originalTitle && battery.description === description) return;
 
-  // A later Shopify edit may have arrived while resolving the original.
-  const current = await getProduct(String(product.id));
-  if (current.title !== product.title || current.body_html !== description) return;
-  await updateProduct(String(product.id), { body_html: updated });
-  product.body_html = updated;
+  // Check for a newer Shopify edit before writing the merged fields.
+  const current = await getProduct(productId);
+  if (current.title !== originalTitle || current.body_html !== description) return;
+  await updateProduct(productId, {
+    ...(battery.title !== originalTitle ? { title: battery.title } : {}),
+    ...(battery.description !== description ? { body_html: battery.description } : {}),
+  });
+  product.title = battery.title;
+  product.body_html = battery.description;
+
+  if (battery.resolved && !initialized) {
+    await setProductMetafields(productId, [
+      { namespace: MKT_NAMESPACE, key: batteryMarker, value: productId, type: "single_line_text_field" },
+    ]);
+  }
 }
