@@ -78,35 +78,71 @@ export function syncCopiedBattery(
   return { title: `${baseTitle} /${currentBattery}% batt${copySuffix}`, description, resolved: true };
 }
 
+const baselineKey = "duplicate_description_baseline";
+
+type DuplicateBaseline = { owner: string; title: string; descriptionHtml: string };
+
+export function duplicateDescriptionBaseline(owner: string, title: string, description: string): DuplicateBaseline {
+  return {
+    owner,
+    title,
+    descriptionHtml: [cosmeticLine(description)?.[0], batteryLine(description)?.[0]].filter(Boolean).join("\n"),
+  };
+}
+
+function readBaseline(value: string | undefined, productId: string): DuplicateBaseline | null {
+  try {
+    const baseline = JSON.parse(value ?? "null") as DuplicateBaseline | null;
+    return baseline?.owner === productId && typeof baseline.title === "string" && typeof baseline.descriptionHtml === "string"
+      ? baseline
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function syncDuplicateProductDescription({ product, structuredFields }: ShopifyListingData): Promise<void> {
   const handle = product.handle ?? "";
   const description = product.body_html ?? "";
-  if (!copyHandleSuffix.test(handle) || !description) return;
-
   const originalTitle = product.title;
   const productId = String(product.id);
+  const baseline = readBaseline(structuredFields[baselineKey], productId);
+  const isCopy = baseline || copyHandleSuffix.test(handle) || /\((?:kopie|copy)\)\s*$/i.test(originalTitle);
+  if (!isCopy || !description) return;
+
   const initialized = structuredFields[batteryMarker] === productId;
-  const source = await getProductDescriptionByHandle(handle.replace(copyHandleSuffix, ""));
-  if (!source && !initialized) return;
+  const source = baseline ?? (copyHandleSuffix.test(handle)
+    ? await getProductDescriptionByHandle(handle.replace(copyHandleSuffix, ""))
+    : null);
   const cosmetics = source
     ? replaceCopiedCosmeticLine(originalTitle, description, source.title, source.descriptionHtml)
     : description;
-  const battery = syncCopiedBattery(originalTitle, cosmetics, source ?? { title: "", descriptionHtml: "" }, initialized);
-  if (battery.title === originalTitle && battery.description === description) return;
+  const battery = source || initialized
+    ? syncCopiedBattery(originalTitle, cosmetics, source ?? { title: "", descriptionHtml: "" }, initialized)
+    : { title: originalTitle, description, resolved: false };
 
-  // Check for a newer Shopify edit before writing the merged fields.
+  const productChanged = battery.title !== originalTitle || battery.description !== description;
+  const writes = [];
+  if (!baseline) {
+    const saved = duplicateDescriptionBaseline(productId, battery.title, battery.description);
+    if (saved.descriptionHtml) {
+      writes.push({ namespace: MKT_NAMESPACE, key: baselineKey, value: JSON.stringify(saved), type: "json" });
+    }
+  }
+  if (battery.resolved && !initialized) {
+    writes.push({ namespace: MKT_NAMESPACE, key: batteryMarker, value: productId, type: "single_line_text_field" });
+  }
+  if (!productChanged && !writes.length) return;
+
   const current = await getProduct(productId);
   if (current.title !== originalTitle || current.body_html !== description) return;
-  await updateProduct(productId, {
-    ...(battery.title !== originalTitle ? { title: battery.title } : {}),
-    ...(battery.description !== description ? { body_html: battery.description } : {}),
-  });
-  product.title = battery.title;
-  product.body_html = battery.description;
-
-  if (battery.resolved && !initialized) {
-    await setProductMetafields(productId, [
-      { namespace: MKT_NAMESPACE, key: batteryMarker, value: productId, type: "single_line_text_field" },
-    ]);
+  if (productChanged) {
+    await updateProduct(productId, {
+      ...(battery.title !== originalTitle ? { title: battery.title } : {}),
+      ...(battery.description !== description ? { body_html: battery.description } : {}),
+    });
+    product.title = battery.title;
+    product.body_html = battery.description;
   }
+  await setProductMetafields(productId, writes);
 }
