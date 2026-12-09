@@ -706,18 +706,6 @@ export async function duplicateProductAsDraft(productId: string, title: string):
   return { ok: true, id: copy.legacyResourceId, adminUrl: `https://${process.env.SHOPIFY_STORE_DOMAIN}/admin/products/${copy.legacyResourceId}` };
 }
 
-export async function getProductDescriptionByHandle(handle: string): Promise<{ title: string; descriptionHtml: string } | null> {
-  const { productByIdentifier } = await shopifyGraphQL<{
-    productByIdentifier: { title: string; descriptionHtml: string } | null;
-  }>(
-    `query SourceProduct($handle: String!) {
-      productByIdentifier(identifier: { handle: $handle }) { title descriptionHtml }
-    }`,
-    { handle }
-  );
-  return productByIdentifier;
-}
-
 interface ShopifyConnection<T> {
   nodes: T[];
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
