@@ -1,6 +1,39 @@
 import { query } from "../db";
 import { SoldImageState, SoldImageStatus } from "./types";
 
+// Existing installations may predate the marketplace retry column.
+let marketplaceSchema: Promise<unknown> | undefined;
+function ensureMarketplaceSchema() {
+  marketplaceSchema ??= query(
+    "ALTER TABLE sold_image_state ADD COLUMN IF NOT EXISTS marketplace_sync_after TIMESTAMPTZ"
+  ).catch((error) => {
+    marketplaceSchema = undefined;
+    throw error;
+  });
+  return marketplaceSchema;
+}
+
+export async function getDueMarketplaceImageUpdates() {
+  await ensureMarketplaceSchema();
+  return query<{ shopify_product_id: string; cover_url: string; sync_after: string }>(
+    `SELECT shopify_product_id,
+            CASE WHEN status = 'applied' THEN sold_image_src ELSE original_image_src END AS cover_url,
+            marketplace_sync_after::text AS sync_after
+       FROM sold_image_state
+      WHERE status IN ('applied', 'restored') AND marketplace_sync_after <= now()
+      ORDER BY marketplace_sync_after LIMIT 10`
+  );
+}
+
+export async function finishMarketplaceImageUpdate(productId: string, version: string, retry: boolean) {
+  await query(
+    `UPDATE sold_image_state
+        SET marketplace_sync_after = CASE WHEN $3 THEN now() + interval '5 minutes' ELSE NULL END
+      WHERE shopify_product_id = $1 AND marketplace_sync_after = $2::timestamptz`,
+    [productId, version, retry]
+  );
+}
+
 interface StateRow {
   shopify_product_id: string;
   original_image_id: string | null;
@@ -97,19 +130,21 @@ export async function markRestoring(shopifyProductId: string): Promise<void> {
 }
 
 export async function markApplied(shopifyProductId: string, originalImageId: string, originalImageSrc: string, soldImageId: string, soldImageSrc: string): Promise<void> {
+  await ensureMarketplaceSchema();
   await query(
     `UPDATE sold_image_state SET
        status = 'applied', original_image_id = $2, original_image_src = $3,
-       sold_image_id = $4, sold_image_src = $5, applied_at = now(), last_error = NULL, updated_at = now()
+       sold_image_id = $4, sold_image_src = $5, applied_at = now(), marketplace_sync_after = clock_timestamp(), last_error = NULL, updated_at = now()
      WHERE shopify_product_id = $1`,
     [shopifyProductId, originalImageId, originalImageSrc, soldImageId, soldImageSrc]
   );
 }
 
 export async function markRestored(shopifyProductId: string): Promise<void> {
+  await ensureMarketplaceSchema();
   await query(
     `UPDATE sold_image_state SET
-       status = 'restored', sold_image_id = NULL, sold_image_src = NULL, restored_at = now(), last_error = NULL, updated_at = now()
+       status = 'restored', sold_image_id = NULL, sold_image_src = NULL, restored_at = now(), marketplace_sync_after = clock_timestamp(), last_error = NULL, updated_at = now()
      WHERE shopify_product_id = $1`,
     [shopifyProductId]
   );

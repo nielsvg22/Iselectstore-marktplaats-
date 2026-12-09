@@ -1,7 +1,7 @@
 import type { ShopifyListingData } from "../shopify/client";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
-import { createConceptAd, publishAdToMarktplaats, syncConceptTitle } from "./service";
+import { createConceptAd, publishAdToMarktplaats, syncConceptTitle, syncOnlineMarktplaatsCover } from "./service";
 import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
 
@@ -36,6 +36,10 @@ async function withProductLock<T>(shopifyProductId: string, fn: () => Promise<T>
       productLocks.delete(shopifyProductId);
     }
   }
+}
+
+export function syncSoldImageToMarktplaats(productId: string, coverUrl: string): Promise<void> {
+  return withProductLock(productId, () => syncOnlineMarktplaatsCover(productId, coverUrl));
 }
 
 interface AutoSyncOptions {

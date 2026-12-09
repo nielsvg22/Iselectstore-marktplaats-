@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS sold_image_state (
   apply_after TIMESTAMPTZ,
   applied_at TIMESTAMPTZ,
   restored_at TIMESTAMPTZ,
+  marketplace_sync_after TIMESTAMPTZ,
   last_error TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

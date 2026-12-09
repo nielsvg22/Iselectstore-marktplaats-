@@ -752,3 +752,43 @@ export async function publishAdToMarktplaats(adId: number): Promise<PublishAdRes
 }
 
 export { MOCK_USER };
+
+/** Change the cover of an already online ad through the portal update endpoint. */
+export async function syncOnlineMarktplaatsCover(productId: string, coverUrl: string): Promise<void> {
+  const { userId } = getGoedgeplaatstConfig();
+  const link = await getLinkForShopifyProduct(productId);
+  const adId = Number(link?.goedgeplaatst_ad_id);
+  if (!userId || !adId || link?.mock) return;
+
+  const response = await goedgeplaatstRequest<GoedgeplaatstStatus | GoedgeplaatstStatus[]>(
+    "GET", `status/${userId}/${adId}`
+  );
+  const status = (Array.isArray(response) ? response : [response]).find((row) => row.adId === adId);
+  if (!status) throw new Error("GoedGeplaatst bevestigde de advertentiestatus niet.");
+  const portal = status.portals?.find((row) => row.portal === "marktplaats")?.publish;
+  if (!portal?.online) {
+    if (portal?.pending || portal?.processing) throw new Error("Marktplaats verwerkt deze advertentie nog.");
+    return;
+  }
+
+  type AdWithImageSources = Omit<GoedgeplaatstAd, "images"> & {
+    images: { counter: number; image: { s3: string } }[];
+  };
+  const ads = await goedgeplaatstRequest<AdWithImageSources[]>(
+    "GET", `ads/?adId=${adId}&userId=${userId}&useCache=0`
+  );
+  const ad = ads.find((row) => row.adId === adId && String(row.externalAdId) === productId);
+  if (!ad?.images?.length || !coverUrl) throw new Error("Hoofdfoto of gekoppelde advertentie ontbreekt.");
+
+  const remaining = [...ad.images].sort((a, b) => a.counter - b.counter).slice(1);
+  const urls = [coverUrl, ...remaining.map((row) => row.image?.s3)];
+  if (urls.some((url) => !url)) throw new Error("Een bestaande advertentiefoto kan niet worden behouden.");
+
+  const body: GoedgeplaatstReplaceImagesInput = {
+    adId,
+    images: urls.map((url, counter) => ({ counter, image: { url } })),
+  };
+  const replaced = await goedgeplaatstRequest<GoedgeplaatstAddImagesResult>("POST", "images/", body);
+  if (replaced.images?.length !== urls.length) throw new Error("GoedGeplaatst bevestigde niet alle foto's.");
+  await goedgeplaatstRequest("PUT", "publish/", { userId, adId, portal: "marktplaats" });
+}

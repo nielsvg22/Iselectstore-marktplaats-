@@ -172,7 +172,7 @@ export interface GoedgeplaatstUser {
 
 export interface GoedgeplaatstPortalPublishState {
   portal: string;
-  publish: { pending?: boolean; active?: boolean; online?: boolean; error?: string | null };
+  publish: { pending?: boolean; processing?: boolean; active?: boolean; online?: boolean; error?: string | null };
 }
 
 export interface GoedgeplaatstStatus {

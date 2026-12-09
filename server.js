@@ -104,6 +104,28 @@ function startWoocommerceScheduler(serverPort) {
   setInterval(run, intervalMs);
 }
 
+function startSoldImageScheduler(serverPort) {
+  const secret = process.env.CRON_SECRET || process.env.ADMIN_PANEL_PASSWORD;
+  if (!secret) return;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const response = await fetch(`http://127.0.0.1:${serverPort}/api/cron/sold-images`, {
+        headers: { authorization: `Bearer ${secret}` },
+      });
+      if (!response.ok) console.error("[sold-images] scheduler HTTP", response.status);
+    } catch (error) {
+      console.error("[sold-images] scheduler failed:", error.message);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(run, 10_000);
+  setInterval(run, 60_000);
+}
+
 app
   .prepare()
   .then(() => {
@@ -124,6 +146,7 @@ app
       // eslint-disable-next-line no-console
       console.log(`> Ready on http://${hostname}:${port}`);
       startWoocommerceScheduler(port);
+      startSoldImageScheduler(port);
     });
   })
   .catch((err) => {

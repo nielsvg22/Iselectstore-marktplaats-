@@ -5,10 +5,12 @@
 // stay idempotent.
 import { getProduct, addProductImage, setImagePosition, deleteProductImage } from "../shopify/client";
 import { getSoldImageSettings } from "./settingsService";
-import { getDueStates, getSoldImageState, markApplied, markError, markRestored, claimForApply, claimForRestore } from "./stateService";
+import { getDueStates, getDueMarketplaceImageUpdates, finishMarketplaceImageUpdate, getSoldImageState, markApplied, markError, markRestored, claimForApply, claimForRestore } from "./stateService";
 import { isSoldOut } from "./detectSoldOut";
 import { applySoldOverlay } from "./overlay";
 import { logSync } from "../logging";
+import { syncSoldImageToMarktplaats } from "../goedgeplaatst/autoSync";
+import { getGoedgeplaatstConfig } from "../goedgeplaatst/config";
 import { SoldImageState } from "./types";
 
 async function fetchImageBuffer(url: string): Promise<Buffer> {
@@ -97,11 +99,16 @@ async function processOne(state: SoldImageState): Promise<void> {
   }
 }
 
-/** Entry point for the cron worker: processes every state row whose delay has elapsed. */
-export async function runDueSoldImageJobs(): Promise<{ processed: number; errors: number }> {
+let currentRun: Promise<{ processed: number; errors: number }> | undefined;
+
+export function runDueSoldImageJobs() {
+  currentRun ??= processDueSoldImageJobs().finally(() => { currentRun = undefined; });
+  return currentRun;
+}
+
+async function processDueSoldImageJobs(): Promise<{ processed: number; errors: number }> {
   const due = await getDueStates();
   let errors = 0;
-
   for (const state of due) {
     try {
       await processOne(state);
@@ -110,10 +117,25 @@ export async function runDueSoldImageJobs(): Promise<{ processed: number; errors
     }
   }
 
-  return { processed: due.length, errors };
-}
+  const config = getGoedgeplaatstConfig();
+  if (!config.hasApiKey || !config.allowPublish || process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") {
+    return { processed: due.length, errors };
+  }
 
-export type ProcessProductNowResult = "applied" | "restored" | "none";
+  const updates = await getDueMarketplaceImageUpdates();
+  for (const update of updates) {
+    const { shopify_product_id: productId, cover_url: coverUrl, sync_after: version } = update;
+    try {
+      await syncSoldImageToMarktplaats(productId, coverUrl);
+      await finishMarketplaceImageUpdate(productId, version, false);
+    } catch (error) {
+      errors++;
+      await finishMarketplaceImageUpdate(productId, version, true);
+      await logSync({ shopifyProductId: productId, action: "sold_image_marketplace_error", message: String(error) }).catch(() => {});
+    }
+  }
+  return { processed: due.length + updates.length, errors };
+}
 
 /**
  * Called directly from the webhook for the "direct" (0-hour delay) and
@@ -122,24 +144,10 @@ export type ProcessProductNowResult = "applied" | "restored" | "none";
  * nothing if the product isn't actually due yet (e.g. a configured delay) —
  * the daily cron remains the fallback for that case.
  *
- * Returns which image change (if any) it actually made this call, so the
- * webhook handler can force a GoedGeplaatst image resync for the cases that
- * change the product's photos but fall outside its normal
- * hasPositiveInventory() gate (an out-of-stock product getting its "sold"
- * sticker is, by definition, out of stock).
  */
-export async function processProductNow(productId: string): Promise<ProcessProductNowResult> {
+export async function processProductNow(productId: string): Promise<void> {
   const state = await getSoldImageState(productId);
-  if (!state) return "none";
-  if (state.status === "pending" && state.applyAfter && new Date(state.applyAfter) > new Date()) return "none";
-  if (state.status !== "pending" && state.status !== "restoring") return "none";
-  const intent = state.status === "pending" ? "applied" : "restored";
+  if (!state) return;
+  if (state.status === "pending" && state.applyAfter && new Date(state.applyAfter) > new Date()) return;
   await processOne(state);
-  // processOne can skip/no-op this (lost claim, product restocked again
-  // between the webhook firing and this call, upload error) — confirm the
-  // state actually landed before reporting it as done.
-  const after = await getSoldImageState(productId);
-  if (intent === "applied" && after?.status === "applied") return "applied";
-  if (intent === "restored" && after?.status === "restored") return "restored";
-  return "none";
 }

@@ -87,27 +87,7 @@ export async function POST(req: NextRequest) {
   // Best-effort inline processing (delay=0 / restore). Never let this fail
   // the webhook response — the daily cron picks up anything left pending.
   // Errors are already logged inside processProductNow/soldImageService.
-  const soldImageResult = await processProductNow(productId).catch(() => "none" as const);
-
-  // The sold-sticker / restore-to-original swap above just changed this
-  // product's Shopify photos, but a product that just sold out has
-  // hasPositiveInventory(product) === false by definition — which skips the
-  // whole GoedGeplaatst block further down, so an already-published ad kept
-  // showing its stale, pre-sticker photos forever (confirmed: this is why
-  // buyers never saw a "verkocht" sticker on the live Marktplaats ad after
-  // stock hit 0). Force a resync of the existing ad's photos here,
-  // independent of that inventory gate — but only for a product that
-  // already has a real, successfully-published ad: this must never create
-  // a brand-new ad for an out-of-stock product.
-  if (soldImageResult !== "none") {
-    const existingLink = await getLinkForShopifyProduct(productId).catch(() => null);
-    const hasSucceededBefore = existingLink?.concept_status === "concept" && Number(existingLink.goedgeplaatst_ad_id) > 0;
-    if (hasSucceededBefore) {
-      autoCreateGoedgeplaatstConceptAd(productId, { forceImageResync: true }).catch(() => {
-        /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
-      });
-    }
-  }
+  await processProductNow(productId).catch(() => {});
 
   // Watermark any photo that was added/changed since the last delivery.
   // Runs before the GoedGeplaatst concept-ad sync below so that sync picks
