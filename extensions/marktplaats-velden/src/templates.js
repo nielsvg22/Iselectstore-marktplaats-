@@ -15,7 +15,7 @@ export const FIELD_LIBRARY = {
     label: "Conditie",
     kind: "select",
     required: true,
-    options: ["Als nieuw", "Zeer nette staat", "Nette staat", "Zichtbare gebruikssporen"],
+    options: ["Nieuw", "Als nieuw", "Zeer nette staat", "Nette staat", "Zichtbare gebruikssporen"],
     mfType: "single_line_text_field",
   },
   warranty_months: { key: "warranty_months", label: "Garantie (maanden)", kind: "number", required: false, mfType: "number_integer" },

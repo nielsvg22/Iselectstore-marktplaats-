@@ -98,7 +98,7 @@ export const FIELD_LIBRARY: Record<string, FieldDef> = {
     label: "Conditie",
     kind: "select",
     required: true,
-    options: ["Als nieuw", "Zeer nette staat", "Nette staat", "Zichtbare gebruikssporen"],
+    options: ["Nieuw", "Als nieuw", "Zeer nette staat", "Nette staat", "Zichtbare gebruikssporen"],
   },
   warranty_months: { key: "warranty_months", label: "Garantie (maanden)", kind: "number", required: false },
   accessories: { key: "accessories", label: "Accessoires", kind: "textarea", required: false },
