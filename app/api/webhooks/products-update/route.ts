@@ -24,7 +24,7 @@ import { logSync } from "@/lib/logging";
 import { syncDescriptionNumbers } from "@/services/shopify/syncDescriptionNumbers";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
 import { checkProductObjectAndNotify } from "@/services/inventory/notificationService";
-import { autoCreateGoedgeplaatstConceptAd, autoSyncGoedgeplaatstTitle } from "@/lib/goedgeplaatst/autoSync";
+import { autoCreateGoedgeplaatstConceptAd, autoSyncGoedgeplaatstListing } from "@/lib/goedgeplaatst/autoSync";
 import { getLinkForShopifyProduct } from "@/lib/goedgeplaatst/service";
 import { autoPostProductToInstagram } from "@/lib/instagram/autoSync";
 import { autoPostProductToTiktok } from "@/lib/tiktok/autoSync";
@@ -162,8 +162,8 @@ export async function POST(req: NextRequest) {
           /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
         });
       } else {
-        autoSyncGoedgeplaatstTitle(product).catch(() => {
-          /* autoSyncGoedgeplaatstTitle already logs its own failures */
+        autoSyncGoedgeplaatstListing(listingData).catch(() => {
+          /* autoSyncGoedgeplaatstListing already logs its own failures */
         });
       }
     }

@@ -1,7 +1,9 @@
+import { resolveListingCondition } from "../marktplaats/conditionMap";
+import { shopifyBodyHtmlToText } from "../marktplaats/descriptionGenerator";
 import type { ShopifyListingData } from "../shopify/client";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
-import { createConceptAd, publishAdToMarktplaats, syncConceptTitle, syncOnlineMarktplaatsCover } from "./service";
+import { createConceptAd, publishAdToMarktplaats, syncConceptTitle, syncOnlineMarktplaatsCover, syncPublishedAdCondition } from "./service";
 import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
 
@@ -94,13 +96,21 @@ export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string,
   return withProductLock(shopifyProductId, () => runAutoCreateGoedgeplaatstConceptAd(shopifyProductId, options));
 }
 
-export async function autoSyncGoedgeplaatstTitle(product: ShopifyListingData["product"]): Promise<void> {
+export async function autoSyncGoedgeplaatstListing({ product, structuredFields }: ShopifyListingData): Promise<void> {
   if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return;
-  await withProductLock(String(product.id), () => syncConceptTitle(product)).catch((error: unknown) =>
+  await withProductLock(String(product.id), async () => {
+    const condition = resolveListingCondition(
+      product.title,
+      shopifyBodyHtmlToText(product.body_html ?? "").replace(/<\/?b>/gi, ""),
+      structuredFields.condition ?? "",
+    );
+    if (condition) await syncPublishedAdCondition(String(product.id), condition, Date.parse(product.updated_at ?? "") || 0);
+    await syncConceptTitle(product);
+  }).catch((error: unknown) =>
     logGoedgeplaatstSync({
       linkKey: `shopify:${product.id}`,
       shopifyProductId: String(product.id),
-      action: "sync_concept_title",
+      action: "sync_existing_listing",
       result: "error",
       message: error instanceof Error ? error.message : String(error),
     })

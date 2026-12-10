@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { query } from "@/lib/db";
 import { goedgeplaatstRequest } from "@/lib/goedgeplaatst/client";
-import { syncConceptTitle } from "@/lib/goedgeplaatst/service";
+import { syncConceptTitle, syncPublishedAdCondition } from "@/lib/goedgeplaatst/service";
 
 vi.mock("@/lib/db", () => ({ query: vi.fn() }));
 vi.mock("@/lib/goedgeplaatst/client", async (importOriginal) => ({
@@ -10,7 +10,7 @@ vi.mock("@/lib/goedgeplaatst/client", async (importOriginal) => ({
 }));
 vi.mock("@/lib/goedgeplaatst/config", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/goedgeplaatst/config")>(),
-  getGoedgeplaatstConfig: () => ({ userId: 7, environment: "production" }),
+  getGoedgeplaatstConfig: () => ({ userId: 7, environment: "production", allowPublish: true }),
   isGoedgeplaatstMockMode: () => false,
 }));
 
@@ -71,4 +71,32 @@ it("waits for activation before syncing a renamed draft", async () => {
 
   expect(query).not.toHaveBeenCalled();
   expect(goedgeplaatstRequest).not.toHaveBeenCalled();
+});
+
+it("updates the condition on the same live ad and refreshes the existing portal listing", async () => {
+  vi.mocked(query).mockResolvedValue([{ goedgeplaatst_ad_id: "44", concept_status: "concept", mock: false }]);
+  const request = vi.mocked(goedgeplaatstRequest);
+  const title = "Apple Watch Ultra 2";
+  const attrs = [{ portal: "marktplaats", locale: "nl_NL", values: [
+    { key: "condition", value: "Zo goed als nieuw" }, { key: "color", value: "Grijs" },
+  ] }];
+  request.mockResolvedValueOnce([{ adId: 44, externalAdId: 124, status: "active", type: "supply", title,
+    description: "Bestaande omschrijving", price: { model: "fixed", price: 49000 }, categoryId: 2455, attributes: attrs }]);
+  request.mockResolvedValueOnce([{ adId: 44, portals: [{ portal: "marktplaats", publish: { online: true } }] }]);
+  request.mockResolvedValueOnce([{ categoryId: 2455, attributes: [
+    { portal: "marktplaats", attributes: [{ key: "condition", values: [{ value: "Gebruikt" }] }] },
+  ] }]);
+  request.mockResolvedValueOnce({}).mockResolvedValueOnce([]);
+
+  await syncPublishedAdCondition("124", "Gebruikt", 1);
+  await syncPublishedAdCondition("124", "Gebruikt", 2);
+
+  expect(request).toHaveBeenCalledTimes(5);
+  expect(request).toHaveBeenNthCalledWith(4, "PUT", "ads/44", expect.objectContaining({
+    title, description: "Bestaande omschrijving", status: "active",
+    attributes: [{ portal: "marktplaats", locale: "nl_NL", values: [
+      { key: "color", value: "Grijs" }, { key: "condition", value: "Gebruikt" },
+    ] }],
+  }));
+  expect(request).toHaveBeenNthCalledWith(5, "PUT", "publish/", { userId: 7, adId: 44, portal: "marktplaats" });
 });

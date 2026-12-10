@@ -247,6 +247,93 @@ async function upsertLink(params: {
   );
 }
 
+function existingAdAttributes(ad: GoedgeplaatstAd) {
+  return ad.attributes?.map(({ portal, locale, attributes, values }) => ({
+    portal,
+    locale,
+    values: (attributes ?? values ?? []).map(({ key, value }) => ({ key, value })),
+  })) ?? [];
+}
+
+async function updateExistingAd(ad: GoedgeplaatstAd, userId: number, patch: { title?: string; attributes?: ReturnType<typeof existingAdAttributes> }) {
+  if (!ad.price) throw new GoedgeplaatstConfigError("GoedGeplaatst gaf de bestaande advertentieprijs niet terug.");
+  const { model, price, minimumBid, shippingCosts, retailPrice } = ad.price;
+  await goedgeplaatstRequest("PUT", `ads/${ad.adId}`, {
+    adId: ad.adId,
+    userId,
+    externalAdId: ad.externalAdId ?? undefined,
+    status: ad.status,
+    type: ad.type,
+    title: ad.title,
+    description: ad.description,
+    categoryId: ad.categoryId,
+    contactId: ad.contactId ?? undefined,
+    folderId: ad.folderId ?? undefined,
+    imagetext: ad.imagetext ?? undefined,
+    url: ad.url ?? undefined,
+    misc: ad.misc ?? undefined,
+    price: { model, price, minimumBid, shippingCosts, retail: retailPrice || undefined },
+    attributes: existingAdAttributes(ad),
+    ...patch,
+  });
+}
+
+const confirmedConditions = new Map<number, { value: string; updatedAt: number }>();
+const pendingConditionRefreshes = new Set<number>();
+
+export async function syncPublishedAdCondition(productId: string, value: string, updatedAt: number): Promise<void> {
+  const config = getGoedgeplaatstConfig();
+  if (isGoedgeplaatstMockMode() || !config.userId || !config.allowPublish) return;
+
+  const link = await getLinkForShopifyProduct(productId);
+  const adId = Number(link?.goedgeplaatst_ad_id);
+  if (!link || link.mock || !Number.isSafeInteger(adId) || adId <= 0) return;
+
+  const confirmed = confirmedConditions.get(adId);
+  if (confirmed && updatedAt < confirmed.updatedAt) return;
+  if (confirmed?.value === value && !pendingConditionRefreshes.has(adId)) {
+    confirmed.updatedAt = updatedAt;
+    return;
+  }
+  const ads = await goedgeplaatstRequest<GoedgeplaatstAd[]>("GET", `ads/?adId=${adId}&userId=${config.userId}&useCache=0`);
+  const ad = ads.find((candidate) => candidate.adId === adId && String(candidate.externalAdId) === productId);
+  if (!ad || (ad.status !== "active" && ad.status !== "concept")) return;
+
+  const groups = existingAdAttributes(ad);
+  const portalAttributes = groups.find((group) => group.portal === "marktplaats" && group.locale === "nl_NL");
+  const current = portalAttributes?.values.find((attribute) => attribute.key === "condition")?.value;
+  if (current !== value || pendingConditionRefreshes.has(adId)) {
+    const response = await goedgeplaatstRequest<GoedgeplaatstStatus | GoedgeplaatstStatus[]>(
+      "GET", `status/${config.userId}/${adId}`
+    );
+    const status = (Array.isArray(response) ? response : [response]).find((row) => row.adId === adId);
+    if (!status?.portals?.some((row) => row.portal === "marktplaats" && row.publish.online)) return;
+
+    if (current !== value) {
+      const { categoryAttributes } = await listAttributesForCategory(ad.categoryId);
+      const condition = categoryAttributes.attributes
+        .find((group) => group.portal === "marktplaats")?.attributes.find((attribute) => attribute.key === "condition");
+      if (!condition || (condition.values?.length && !condition.values.some((option) => option.value === value))) return;
+      const values = (portalAttributes?.values ?? []).filter((attribute) => attribute.key !== "condition");
+      values.push({ key: "condition", value });
+      if (portalAttributes) portalAttributes.values = values;
+      else groups.push({ portal: "marktplaats", locale: "nl_NL", values });
+      await updateExistingAd(ad, config.userId, { attributes: groups });
+      pendingConditionRefreshes.add(adId);
+    }
+    await goedgeplaatstRequest("PUT", "publish/", { userId: config.userId, adId, portal: "marktplaats" });
+    pendingConditionRefreshes.delete(adId);
+    await logGoedgeplaatstSync({ shopifyProductId: productId, goedgeplaatstAdId: adId, action: "sync_published_condition", result: "ok", message: value });
+  }
+
+  confirmedConditions.delete(adId);
+  confirmedConditions.set(adId, { value, updatedAt });
+  if (confirmedConditions.size > 500) {
+    const oldest = confirmedConditions.keys().next().value;
+    if (oldest !== undefined) confirmedConditions.delete(oldest);
+  }
+}
+
 // Remember the most recently confirmed title for active webhook traffic.
 // After a restart or eviction, the next update checks the remote concept.
 const confirmedConceptTitles = new Map<number, { title: string; updatedAt: number }>();
@@ -274,31 +361,7 @@ export async function syncConceptTitle(product: { id: number; title: string; cre
     const ad = ads.find((candidate) => candidate.adId === adId);
     if (!ad || ad.status !== "concept") return;
     if (ad.title !== title) {
-      if (!ad.price) throw new GoedgeplaatstConfigError("GoedGeplaatst gaf de bestaande advertentieprijs niet terug.");
-      const { retailPrice, ...price } = ad.price;
-      // The PATCH endpoint ignores title. PUT requires the ad ID and a
-      // complete core payload, so retain values from the remote concept.
-      await goedgeplaatstRequest("PUT", `ads/${adId}`, {
-        adId,
-        userId: config.userId,
-        externalAdId: ad.externalAdId ?? undefined,
-        status: "concept",
-        type: ad.type,
-        title,
-        description: ad.description,
-        categoryId: ad.categoryId,
-        contactId: ad.contactId ?? undefined,
-        folderId: ad.folderId ?? undefined,
-        imagetext: ad.imagetext ?? undefined,
-        url: ad.url ?? undefined,
-        misc: ad.misc ?? undefined,
-        price: { ...price, retail: retailPrice || undefined },
-        attributes: ad.attributes?.map(({ portal, locale, attributes, values }) => ({
-          portal,
-          locale,
-          values: (attributes ?? values ?? []).map(({ key, value }) => ({ key, value })),
-        })),
-      });
+      await updateExistingAd(ad, config.userId, { title });
       await logGoedgeplaatstSync({
         linkKey,
         shopifyProductId: String(product.id),
