@@ -84,7 +84,7 @@ it("updates the condition on the same live ad and refreshes the existing portal 
     description: "Bestaande omschrijving", price: { model: "fixed", price: 49000 }, categoryId: 2455, attributes: attrs }]);
   request.mockResolvedValueOnce([{ adId: 44, portals: [{ portal: "marktplaats", publish: { online: true } }] }]);
   request.mockResolvedValueOnce([{ categoryId: 2455, attributes: [
-    { portal: "marktplaats", attributes: [{ key: "condition", values: [{ value: "Gebruikt" }] }] },
+    { portal: "marktplaats", attributes: [{ key: "condition", values: ["Nieuw", "Zo goed als nieuw", "Gebruikt"] }] },
   ] }]);
   request.mockResolvedValueOnce({}).mockResolvedValueOnce([]);
 

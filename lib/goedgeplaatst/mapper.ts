@@ -18,6 +18,15 @@ function currentAdStatus(): "concept" | "active" {
   return getGoedgeplaatstConfig().allowPublish ? "active" : "concept";
 }
 
+export function acceptsGoedgeplaatstCondition(
+  attribute: GoedgeplaatstAttributeDefinition | undefined,
+  value: string
+): boolean {
+  if (!attribute) return false;
+  const options = attribute.values ?? [];
+  return options.length === 0 || options.some((option) => (typeof option === "string" ? option : option.value) === value);
+}
+
 export function formatGoedgeplaatstTitle(title: string): string {
   const characters = [...title.trim()];
   return characters.length <= 60 ? characters.join("") : characters.slice(0, 59).join("").trimEnd() + "…";
@@ -285,9 +294,8 @@ export function buildAdPayloadFromShopifyPreview(params: {
 
   if (preview.goedgeplaatstCondition !== undefined) {
     const categoryCondition = categoryAttributes.find((attribute) => attribute.key === "condition");
-    const allowed = categoryCondition?.values ?? [];
     const condition = preview.goedgeplaatstCondition;
-    if (condition && categoryCondition && (!allowed.length || allowed.some((option) => option.value === condition))) {
+    if (condition && acceptsGoedgeplaatstCondition(categoryCondition, condition)) {
       shopifyValues.condition = condition;
     } else {
       delete shopifyValues.condition;

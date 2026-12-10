@@ -21,7 +21,7 @@ import {
   GoedgeplaatstUser,
 } from "./types";
 import { MOCK_CATEGORY_GROUPS, MOCK_USER, buildMockAd, buildMockStatus, generateMockAdId, getMockCategoryAttributes } from "./mock";
-import { AdMappingResult, ManualAdInput, ManualAttributeOverrides, buildAdPayloadFromShopifyPreview, buildManualAdPayload, formatGoedgeplaatstTitle } from "./mapper";
+import { acceptsGoedgeplaatstCondition, AdMappingResult, ManualAdInput, ManualAttributeOverrides, buildAdPayloadFromShopifyPreview, buildManualAdPayload, formatGoedgeplaatstTitle } from "./mapper";
 import { ProductPreview } from "../marktplaats/orchestrator";
 import { logGoedgeplaatstSync } from "./logging";
 import { POWERBANK_GOEDGEPLAATST_CATEGORY_ID } from "./categoryMap";
@@ -313,7 +313,7 @@ export async function syncPublishedAdCondition(productId: string, value: string,
       const { categoryAttributes } = await listAttributesForCategory(ad.categoryId);
       const condition = categoryAttributes.attributes
         .find((group) => group.portal === "marktplaats")?.attributes.find((attribute) => attribute.key === "condition");
-      if (!condition || (condition.values?.length && !condition.values.some((option) => option.value === value))) return;
+      if (!acceptsGoedgeplaatstCondition(condition, value)) return;
       const values = (portalAttributes?.values ?? []).filter((attribute) => attribute.key !== "condition");
       values.push({ key: "condition", value });
       if (portalAttributes) portalAttributes.values = values;
