@@ -135,15 +135,26 @@ export function genericizeModel(value: string | undefined | null): string {
 }
 
 /**
+ * Apple Watch storage (32GB/64GB) is not a meaningful buying criterion the
+ * way it is for iPhone/iPad/Mac — customers pick a series (Ultra 3, Series
+ * 10, SE) and a case/band size, not a GB figure. Matching strictly on
+ * storage_gb would split subscribers across variants nobody actually
+ * distinguishes between, so Apple Watch identities ignore storage entirely.
+ */
+const STORAGE_IGNORED_PRODUCT_TYPES = new Set(["apple watch"]);
+
+/**
  * Normalises a whole identity so subscribe-time and notify-time keys are
  * byte-for-byte identical. Every writer/reader of
  * `inventory_notification_subscriptions` must go through this.
  */
 export function normalizeIdentity(identity: Partial<ProductIdentity>): ProductIdentity {
+  const productType = (identity.productType || "").replace(/\s+/g, " ").trim();
+  const ignoreStorage = STORAGE_IGNORED_PRODUCT_TYPES.has(productType.toLowerCase());
   return {
-    productType: (identity.productType || "").replace(/\s+/g, " ").trim(),
+    productType,
     model: normalizeModel(identity.model),
-    storage: normalizeStorage(identity.storage),
+    storage: ignoreStorage ? "" : normalizeStorage(identity.storage),
   };
 }
 

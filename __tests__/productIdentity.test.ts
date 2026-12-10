@@ -85,10 +85,21 @@ describe("resolveProductIdentity", () => {
     ]);
 
     const identity = await resolveProductIdentity(
+      makeProduct({ title: "Mac mini M2", product_type: "Mac mini" })
+    );
+    expect(identity).toEqual({ productType: "Mac mini", model: "Mac mini M2", storage: "32GB" });
+    expect(getAllProductMetafields).toHaveBeenCalledWith("1");
+  });
+
+  it("ignores storage for Apple Watch, since it is not a meaningful buying criterion there", async () => {
+    vi.mocked(getAllProductMetafields).mockResolvedValue([
+      { namespace: "custom", key: "storage_gb", value: 32, type: "number_integer" },
+    ]);
+
+    const identity = await resolveProductIdentity(
       makeProduct({ title: "Apple Watch SE 40mm", product_type: "Apple Watch" })
     );
-    expect(identity).toEqual({ productType: "Apple Watch", model: "Apple Watch SE 40mm", storage: "32GB" });
-    expect(getAllProductMetafields).toHaveBeenCalledWith("1");
+    expect(identity).toEqual({ productType: "Apple Watch", model: "Apple Watch SE 40mm", storage: "" });
   });
 
   it("falls back to title identity when the metafields call fails", async () => {
