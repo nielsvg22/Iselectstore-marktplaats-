@@ -283,6 +283,17 @@ export function buildAdPayloadFromShopifyPreview(params: {
     shopifyValues.ean = preview.ean;
   }
 
+  if (preview.goedgeplaatstCondition !== undefined) {
+    const categoryCondition = categoryAttributes.find((attribute) => attribute.key === "condition");
+    const allowed = categoryCondition?.values ?? [];
+    const condition = preview.goedgeplaatstCondition;
+    if (condition && categoryCondition && (!allowed.length || allowed.some((option) => option.value === condition))) {
+      shopifyValues.condition = condition;
+    } else {
+      delete shopifyValues.condition;
+    }
+  }
+
   const { values, manualKeys } = applyManualOverrides(shopifyValues, manualOverrides);
   const { statuses, missingMandatory } = resolveAttributes(categoryAttributes, values, manufacturer, manualKeys);
 

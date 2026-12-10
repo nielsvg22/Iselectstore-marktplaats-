@@ -9,7 +9,7 @@ import { ProductTemplate } from "../templates/types";
  * <strong>/<b> vet (GoedGeplaatst ondersteunt <b>, zie standardMarktplaatsFooter
  * hierboven), precies zoals Twan het zelf in Shopify opmaakt.
  */
-function shopifyBodyHtmlToText(html: string): string {
+export function shopifyBodyHtmlToText(html: string): string {
   return html
     .replace(/<li[^>]*>/gi, "• ")
     .replace(/<\/li>/gi, "\n")

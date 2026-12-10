@@ -1,3 +1,5 @@
+import { resolveListingCondition } from "./conditionMap";
+import { resolveGoedgeplaatstCategoryId } from "../goedgeplaatst/categoryMap";
 import { getShopifyListingData, ShopifyListingData } from "../shopify/client";
 import { getTemplate, listProductTypes } from "../templates/registry";
 import { ProductTemplate } from "../templates/types";
@@ -5,7 +7,7 @@ import { getCategoryMapping } from "./categoryService";
 import { getAttributesForProductType } from "./attributeCache";
 import { mapProductToAttributes, AttributeMappingResult } from "./mappingEngine";
 import { generateShopifyTitle, generateMarktplaatsTitle } from "./titleGenerator";
-import { generateMarktplaatsDescription, readDescriptionNumbers } from "./descriptionGenerator";
+import { generateMarktplaatsDescription, readDescriptionNumbers, shopifyBodyHtmlToText } from "./descriptionGenerator";
 import { runPreflightValidation, ValidationResult } from "./validator";
 import { buildMarktplaatsPayload } from "./payloadBuilder";
 import { query } from "../db";
@@ -16,6 +18,7 @@ export interface ProductPreview {
   shopifyCreatedAt: string | null;
   shopifyStatus: string | null;
   productType: string;
+  goedgeplaatstCondition?: string | null;
   shopifyTitle: string;
   marktplaatsTitle: string;
   goedgeplaatstTitle: string;
@@ -128,6 +131,10 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   const storefrontBase = getStorefrontBase();
   const productUrl = product.handle && storefrontBase ? `${storefrontBase}/products/${product.handle}` : null;
 
+  const usesGoedgeplaatst = resolveGoedgeplaatstCategoryId(product.product_type) !== null;
+  const goedgeplaatstCondition = usesGoedgeplaatst
+    ? resolveListingCondition(product.title, shopifyBodyHtmlToText(product.body_html ?? "").replace(/<\/?b>/gi, ""), data.condition ?? "")
+    : undefined;
   const validation = runPreflightValidation({
     template,
     data,
@@ -136,6 +143,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
     title: marktplaatsTitle,
     description: marktplaatsDescription,
     imageCount: imageUrls.length,
+    conditionHandledByPortal: usesGoedgeplaatst,
   });
 
   const payloadPreview = buildMarktplaatsPayload({
@@ -152,6 +160,7 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
     shopifyCreatedAt: product.created_at ?? null,
     shopifyStatus: product.status ?? null,
     productType: product.product_type,
+    goedgeplaatstCondition,
     shopifyTitle,
     marktplaatsTitle,
     goedgeplaatstTitle,

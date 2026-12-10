@@ -27,6 +27,7 @@ export function runPreflightValidation(params: {
   title: string;
   description: string;
   imageCount: number;
+  conditionHandledByPortal?: boolean;
 }): ValidationResult {
   const { template, data, categoryMapping, attributeResults, title, description, imageCount } = params;
   const checks: ValidationCheck[] = [];
@@ -39,7 +40,7 @@ export function runPreflightValidation(params: {
     checks.push({ label: "Categorie", status: "ok", detail: categoryMapping.l2CategoryName });
   }
 
-  const missingRequired = template.fields.filter((f) => f.required && (!data[f.key] || data[f.key].trim().length === 0));
+  const missingRequired = template.fields.filter((f) => f.required && !(params.conditionHandledByPortal && f.key === "condition") && (!data[f.key] || data[f.key].trim().length === 0));
   if (missingRequired.length > 0) {
     checks.push({ label: "Verplichte velden", status: "error", detail: `Ontbreekt: ${missingRequired.map((f) => f.label).join(", ")}` });
   } else {
@@ -47,6 +48,7 @@ export function runPreflightValidation(params: {
   }
 
   for (const result of attributeResults) {
+    if (params.conditionHandledByPortal && result.internalField === "condition") continue;
     if (result.status === "mapped") {
       checks.push({ label: result.internalField, status: "ok", detail: `${result.shopifyValue} → ${result.marktplaatsAttributeKey}` });
     } else if (result.status === "no_matching_attribute" || result.status === "not_writable") {
