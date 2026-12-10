@@ -9,6 +9,7 @@ import { GlobalFonts, createCanvas, loadImage } from "@napi-rs/canvas";
 import { SoldImageSettings } from "./types";
 
 const FONT_FAMILY = "SoldSticker";
+const RIBBON_FONT_FAMILY = "SoldRibbon";
 let fontRegistered = false;
 
 function ensureFontRegistered() {
@@ -21,6 +22,8 @@ function ensureFontRegistered() {
   // which process.cwd() reliably points at on Vercel.
   const fontBuffer = fs.readFileSync(path.join(process.cwd(), "lib", "soldImage", "assets", "sticker-font.ttf"));
   GlobalFonts.register(fontBuffer, FONT_FAMILY);
+  const ribbonFont = fs.readFileSync(path.join(process.cwd(), "lib", "soldImage", "assets", "ribbon-font.ttf"));
+  GlobalFonts.register(ribbonFont, RIBBON_FONT_FAMILY);
   fontRegistered = true;
 }
 
@@ -59,48 +62,36 @@ function drawCornerRibbon(
   settings: SoldImageSettings,
   corner: "top-left" | "top-right" | "bottom-left" | "bottom-right"
 ) {
-  const ribbonLength = Math.hypot(width, height) * (settings.sizePercent / 100) * 0.55;
-  const ribbonHeight = ribbonLength * 0.19;
-  const fontSize = ribbonHeight * 0.5;
-  ctx.font = `${fontSize}px "${FONT_FAMILY}"`;
-  const textWidth = ctx.measureText(settings.stickerText).width;
-
+  // Edge intersections and text center measured on the approved square mockup.
+  const scale = Math.min(width, height) * (settings.sizePercent / 60) / 1254;
   const isTop = corner.startsWith("top");
   const isLeft = corner.endsWith("left");
-  const angle = isTop === isLeft ? -Math.PI / 4 : Math.PI / 4;
-
-  // Pivot placed along the corner's 45° bisector so the band sits as close
-  // to the true image corner as possible — ideally flush (0 gap), which
-  // happens at an inset of exactly ribbonHeight/2 * cos(45°). But the band
-  // is only as tall as ribbonHeight while the text is much wider, so at
-  // that exact distance the far end of the text would be clipped by the
-  // adjacent edge (rotating a wide string that close to a corner swings one
-  // end off-canvas). Use whichever inset is larger: the minimum needed for
-  // the text to fully clear both edges, or the exact-corner-touch distance.
-  // A small residual gap only appears for very long custom sticker text.
-  const cornerTouchInset = (ribbonHeight / 2) * Math.SQRT1_2;
-  const textClearanceInset = (textWidth / 2 / Math.SQRT2) * 1.15;
-  const inset = Math.max(cornerTouchInset, textClearanceInset);
-
-  const cornerX = isLeft ? 0 : width;
-  const cornerY = isTop ? 0 : height;
-  const signX = isLeft ? 1 : -1;
-  const signY = isTop ? 1 : -1;
-  const pivotX = cornerX + signX * inset;
-  const pivotY = cornerY + signY * inset;
-
-  ctx.save();
-  ctx.translate(pivotX, pivotY);
-  ctx.rotate(angle);
+  const x = (distance: number) => isLeft ? distance * scale : width - distance * scale;
+  const y = (distance: number) => isTop ? distance * scale : height - distance * scale;
 
   ctx.fillStyle = hexToRgba(settings.bandColorHex, settings.opacity);
-  ctx.fillRect(-ribbonLength / 2, -ribbonHeight / 2, ribbonLength, ribbonHeight);
+  ctx.beginPath();
+  ctx.moveTo(x(0), y(219));
+  ctx.lineTo(x(306), y(0));
+  ctx.lineTo(x(503), y(0));
+  ctx.lineTo(x(0), y(360));
+  ctx.closePath();
+  ctx.fill();
 
+  ctx.save();
+  ctx.translate(x(225), y(130));
+  const angle = Math.atan2(219, 306);
+  ctx.rotate(isTop === isLeft ? -angle : angle);
   ctx.fillStyle = settings.textColorHex;
-  ctx.font = `${fontSize}px "${FONT_FAMILY}"`;
+  ctx.font = `${62 * scale}px "${RIBBON_FONT_FAMILY}"`;
   ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(settings.stickerText, 0, fontSize * 0.05);
+  ctx.textBaseline = "alphabetic";
+  const metrics = ctx.measureText(settings.stickerText);
+  const baseline = (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+  ctx.fillText(settings.stickerText, 0, baseline, 350 * scale);
+  ctx.strokeStyle = settings.textColorHex;
+  ctx.lineWidth = 0.9 * scale;
+  ctx.strokeText(settings.stickerText, 0, baseline, 350 * scale);
 
   ctx.restore();
 }

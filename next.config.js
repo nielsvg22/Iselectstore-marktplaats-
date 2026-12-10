@@ -32,6 +32,7 @@ const nextConfig = {
     outputFileTracingIncludes: {
       "/api/webhooks/products-update": ["./lib/soldImage/assets/**", "./lib/watermark/assets/**"],
       "/api/webhooks/products-create": ["./lib/watermark/assets/**"],
+      "/api/cron/sold-images": ["./lib/soldImage/assets/**"],
       "/api/cron/daily": ["./lib/soldImage/assets/**"],
     },
   },

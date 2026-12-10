@@ -31,13 +31,13 @@ const DEFAULTS: SoldImageSettings = {
   mode: "auto",
   delayHours: 0,
   stickerText: "VERKOCHT",
-  position: "center",
+  position: "top-left",
   // Diagonal ribbon — the original, intended look for the VERKOCHT sticker.
   // "pill" (a compact corner badge) is available in the settings UI too.
   style: "ribbon",
   sizePercent: 60,
-  opacity: 0.85,
-  bandColorHex: "#dc2626",
+  opacity: 1,
+  bandColorHex: "#bb302f",
   textColorHex: "#ffffff",
 };
 

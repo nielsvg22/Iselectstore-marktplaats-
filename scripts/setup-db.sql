@@ -148,18 +148,18 @@ CREATE TABLE IF NOT EXISTS sold_image_settings (
   mode VARCHAR(50) NOT NULL DEFAULT 'auto',
   delay_hours INTEGER NOT NULL DEFAULT 0,
   sticker_text VARCHAR(255) NOT NULL DEFAULT 'VERKOCHT',
-  position VARCHAR(50) NOT NULL DEFAULT 'center',
+  position VARCHAR(50) NOT NULL DEFAULT 'top-left',
   style VARCHAR(20) NOT NULL DEFAULT 'ribbon',
   size_percent INTEGER NOT NULL DEFAULT 60,
-  opacity NUMERIC(3,2) NOT NULL DEFAULT 0.85,
-  band_color_hex VARCHAR(7) NOT NULL DEFAULT '#dc2626',
+  opacity NUMERIC(3,2) NOT NULL DEFAULT 1,
+  band_color_hex VARCHAR(7) NOT NULL DEFAULT '#bb302f',
   text_color_hex VARCHAR(7) NOT NULL DEFAULT '#ffffff',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 INSERT INTO sold_image_settings (id, mode, delay_hours, sticker_text, position, style, size_percent, opacity, band_color_hex, text_color_hex)
-VALUES (1, 'auto', 0, 'VERKOCHT', 'center', 'ribbon', 60, 0.85, '#dc2626', '#ffffff')
+VALUES (1, 'auto', 0, 'VERKOCHT', 'top-left', 'ribbon', 60, 1, '#bb302f', '#ffffff')
 ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS sold_image_state (
