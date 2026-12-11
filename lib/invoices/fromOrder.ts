@@ -89,10 +89,10 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
   const issuedAt = new Date();
   const number = `${issuedAt.getFullYear()}-${order.orderNumber}`;
   const orderId = order.adminGraphqlApiId;
-  const [existing] = await query<{ status: string }>(
-    "SELECT status FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]
+  const [existing] = await query<{ status: string; sent_at: string | null }>(
+    "SELECT status, sent_at FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]
   );
-  if (existing?.status === "sent" || existing?.status === "review") return { created: true };
+  if (existing?.sent_at || existing?.status === "sent" || existing?.status === "review") return { created: true };
 
   const productIds = [...new Set(order.lineItems.map(item => String(item.productId ?? "")).filter(id => /^\d+$/.test(id)))];
   const warranties = await getProductWarrantyMonths(productIds);
@@ -122,7 +122,7 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
       order_name = EXCLUDED.order_name,
       buyer_name = EXCLUDED.buyer_name,
       delivery_authorized = order_invoices.delivery_authorized OR EXCLUDED.delivery_authorized
-    WHERE order_invoices.status = 'pending' AND order_invoices.first_attempt_at IS NULL`,
+    WHERE order_invoices.status = 'pending' AND order_invoices.first_attempt_at IS NULL AND order_invoices.sent_at IS NULL`,
     [shop, orderId, number, email, Buffer.from(pdf), previewPng, order.name, address.name ?? null, authorizeDelivery && order.financialStatus === "paid" && Boolean(invoiceCustomerEmail(email))]);
   return { created: true };
 }
