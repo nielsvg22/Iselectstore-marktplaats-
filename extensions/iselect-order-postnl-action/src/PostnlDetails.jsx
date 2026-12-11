@@ -222,7 +222,7 @@ export function PostnlDetails() {
                 <s-text>Ontvangstcode:</s-text>
                 <StatusBadge status={shipment.deliveryCodeStatus} />
               </s-stack>
-              {shipment.deliveryCodeStatus === "unconfirmed" && (
+              {shipment.deliveryCodeStatus === "requested" && (
                 <s-paragraph tone="subdued">PostNL's response bevestigt niet expliciet dat de ontvangstcode is toegepast — een geslaagd label is daar geen bewijs van. Dit vereist bevestiging door PostNL zelf.</s-paragraph>
               )}
               {shipment.barcode && <s-text>PostNL-barcode: {shipment.barcode}</s-text>}

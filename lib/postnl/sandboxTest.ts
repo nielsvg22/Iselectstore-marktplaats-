@@ -204,8 +204,8 @@ export async function runSandboxTest(shop: string, orderId: string, orderName: s
 
     const previewPng = await rasterizeLabelPreview(Buffer.from(result.labelPdfBase64, "base64")).catch(() => null);
 
-    const deliveryCodeStatus: ServiceStatus = decision.deliveryCodeRequired ? "unconfirmed" : "not_applicable";
-    const insuranceStatus: ServiceStatus = decision.insured ? "unconfirmed" : "not_applicable";
+    const deliveryCodeStatus: ServiceStatus = decision.deliveryCodeRequired ? "requested" : "not_applicable";
+    const insuranceStatus: ServiceStatus = decision.insured ? "requested" : "not_applicable";
 
     await query(
       `UPDATE postnl_sandbox_tests SET

@@ -180,13 +180,18 @@ function sanitizeResponse(raw: unknown): unknown {
  * sandbox API key, never the production host or key.
  *
  * Confirmation honesty: a successful PostNL response (HTTP 200, no Errors)
- * is recorded as "requested"/"unconfirmed" for delivery-code and insurance,
- * never "confirmed" — PostNL's label response contains no field that
- * actually proves either service was applied (verified empirically: the
- * same visible label markings appear with or without the delivery-code
- * ProductOptions). Only a deliberate, separate confirmation (e.g. after
- * PostNL support verifies a specific barcode) should ever move a shipment
- * to "confirmed", and this code never does that on its own.
+ * is recorded as "requested" for delivery-code and insurance, and stays
+ * "requested" — never "confirmed" — until PostNL explicitly confirms it.
+ * PostNL's label response contains no field that actually proves either
+ * service was applied (verified empirically: the same visible label
+ * markings appear with or without the delivery-code ProductOptions, and a
+ * missing insurance Amount alongside those ProductOptions is rejected with
+ * PostNL error 13802 "The parent shipment requires an insurance amount" —
+ * real server-side validation of the parameter, but still not proof the
+ * service itself was applied to this specific shipment). Only a deliberate,
+ * separate confirmation (e.g. after PostNL support verifies a specific
+ * barcode) should ever move a shipment to "confirmed", and this code never
+ * does that on its own.
  */
 export async function createShipmentForOrder(shop: string, orderId: string): Promise<ShipmentStatus> {
   const [existing] = await query<ShipmentRow>(
@@ -318,9 +323,9 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
 
     // PostNL's response gives no field confirming a requested service was
     // actually applied — only that the request succeeded. So "requested"
-    // services become "unconfirmed", never "confirmed", purely from this.
-    const deliveryCodeStatus: ServiceStatus = decision.deliveryCodeRequired ? "unconfirmed" : "not_applicable";
-    const insuranceStatus: ServiceStatus = decision.insured ? "unconfirmed" : "not_applicable";
+    // services stay "requested", never "confirmed", purely from this.
+    const deliveryCodeStatus: ServiceStatus = decision.deliveryCodeRequired ? "requested" : "not_applicable";
+    const insuranceStatus: ServiceStatus = decision.insured ? "requested" : "not_applicable";
 
     const previewPng = await rasterizeLabelPreview(Buffer.from(result.labelPdfBase64, "base64")).catch(() => null);
 
