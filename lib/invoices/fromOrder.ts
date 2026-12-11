@@ -121,14 +121,16 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
       `${address.zip} ${address.city}`, address.country].filter((line): line is string => Boolean(line)),
     items, discount: (discount / 100).toFixed(2), shipping: (shipping / 100).toFixed(2), total: order.totalPrice,
   });
-  await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data, preview_png)
-    VALUES ($1, $2, $3, $4, $5, $6)
+  await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data, preview_png, order_name, buyer_name)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
     ON CONFLICT (shop_domain, order_id) DO UPDATE SET
       invoice_number = EXCLUDED.invoice_number,
       email = EXCLUDED.email,
       pdf_data = EXCLUDED.pdf_data,
-      preview_png = EXCLUDED.preview_png
+      preview_png = EXCLUDED.preview_png,
+      order_name = EXCLUDED.order_name,
+      buyer_name = EXCLUDED.buyer_name
     WHERE order_invoices.status <> 'sent'`,
-    [shop, orderId, number, email, Buffer.from(pdf), previewPng]);
+    [shop, orderId, number, email, Buffer.from(pdf), previewPng, order.name, address.name ?? null]);
   return { created: true };
 }

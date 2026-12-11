@@ -17,3 +17,5 @@ CREATE INDEX IF NOT EXISTS order_invoices_pending_idx
 
 ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS delivery_revision integer NOT NULL DEFAULT 0;
 ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS preview_png bytea;
+ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS order_name text;
+ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS buyer_name text;
