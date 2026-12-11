@@ -741,7 +741,7 @@ export async function getOrderForInvoice(orderId: string): Promise<{
       paymentGatewayNames: string[];
       billingAddress: { name: string | null; company: string | null; address1: string | null; address2: string | null; zip: string | null; city: string | null; country: string | null } | null;
       shippingLines: { nodes: { discountedPriceSet: { shopMoney: { amount: string } }; originalPriceSet: { shopMoney: { amount: string } } }[] };
-      lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; isGiftCard: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; product: { legacyResourceId: string } | null }[] };
+      lineItems: { nodes: { title: string; variantTitle: string | null; currentQuantity: number; isGiftCard: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; product: { legacyResourceId: string } | null }[] };
     } | null;
   }>(`query InvoiceOrder($id: ID!) {
     order(id: $id) {
@@ -761,7 +761,7 @@ export async function getOrderForInvoice(orderId: string): Promise<{
         nodes {
           title
           variantTitle
-          quantity
+          currentQuantity
           isGiftCard
           originalUnitPriceSet { shopMoney { amount } }
           product { legacyResourceId }
@@ -798,14 +798,21 @@ export async function getOrderForInvoice(orderId: string): Promise<{
       discountedPrice: line.discountedPriceSet.shopMoney.amount,
       price: line.originalPriceSet.shopMoney.amount,
     })),
-    lineItems: order.lineItems.nodes.map(item => ({
-      productId: item.product?.legacyResourceId ?? null,
-      title: item.title,
-      variantTitle: item.variantTitle ?? undefined,
-      quantity: item.quantity,
-      price: item.originalUnitPriceSet.shopMoney.amount,
-      giftCard: item.isGiftCard,
-    })),
+    // currentQuantity (ordered minus removed-via-order-edit) rather than the
+    // original quantity — a line item removed from the order after it was
+    // placed must drop off the invoice, not keep showing at its original
+    // amount. A refund alone doesn't remove a line, so refunded-but-still-
+    // on-the-order lines are correctly kept.
+    lineItems: order.lineItems.nodes
+      .filter(item => item.currentQuantity > 0)
+      .map(item => ({
+        productId: item.product?.legacyResourceId ?? null,
+        title: item.title,
+        variantTitle: item.variantTitle ?? undefined,
+        quantity: item.currentQuantity,
+        price: item.originalUnitPriceSet.shopMoney.amount,
+        giftCard: item.isGiftCard,
+      })),
   };
 }
 
