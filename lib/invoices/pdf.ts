@@ -168,7 +168,8 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
   tableHeader();
   let subtotal = 0;
   for (const item of invoice.items) {
-    const rows = wrap(item.title, 24, quantityColumn - left - 113);
+    const title = item.title.split("/", 1)[0].trim() || "Artikel";
+    const rows = wrap(title, 24, quantityColumn - left - 113);
     subtotal += Math.round(Number(item.total) * 100);
     if (item.warrantyMonths !== undefined) {
       rows.push(`Garantie: ${item.warrantyMonths} ${item.warrantyMonths === 1 ? "maand" : "maanden"}`);
