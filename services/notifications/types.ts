@@ -9,8 +9,7 @@ export interface EmailAttachment {
 
 export interface EmailPayload {
   to: string;
-  /** Blind-copied — never visible to the "to" recipient or to each other. */
-  bcc?: string | string[];
+  bcc?: string;
   subject: string;
   html: string;
   text?: string;

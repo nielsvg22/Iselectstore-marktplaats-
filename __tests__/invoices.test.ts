@@ -2,7 +2,7 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
 import { invoicePdfPath, isValidInvoicePdfLink } from "@/lib/invoices/pdfLink";
 import { buildMarginInvoice } from "@/lib/invoices/pdf";
-import { INVOICE_TEST_RECIPIENT } from "@/lib/invoices/testRecipient";
+import { FORMER_INVOICE_TEST_RECIPIENT } from "@/lib/invoices/recipients";
 import { sendNextInvoice } from "@/lib/invoices/queue";
 import { query } from "@/lib/db";
 import { ResendEmailProvider } from "@/services/notifications/providers/resendProvider";
@@ -45,10 +45,11 @@ describe("Shopify invoices", () => {
   it("retry uses the original PDF and provider idempotency key", async () => {
     vi.stubEnv("EMAIL_PROVIDER", "resend");
     vi.stubEnv("RESEND_API_KEY", "test");
+    vi.stubEnv("INVOICE_BCC_EMAIL", FORMER_INVOICE_TEST_RECIPIENT);
     vi.stubEnv("RESEND_FROM", "facturen@example.test");
     const pdf = Buffer.from("original pdf");
     const invoice = { shop_domain: "example.myshopify.com", order_id: "gid://shopify/Order/123",
-      invoice_number: "IS-123", email: INVOICE_TEST_RECIPIENT, pdf_data: pdf };
+      invoice_number: "IS-123", email: "customer@example.test", pdf_data: pdf };
     const db = vi.mocked(query);
     const send = vi.spyOn(ResendEmailProvider.prototype, "send")
       .mockRejectedValueOnce(new Error("network"))
@@ -56,7 +57,7 @@ describe("Shopify invoices", () => {
     try {
       db.mockResolvedValueOnce([]).mockResolvedValueOnce([invoice])
         .mockResolvedValueOnce([]).mockResolvedValueOnce([invoice]).mockResolvedValueOnce([]);
-      db.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      db.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...invoice, email: FORMER_INVOICE_TEST_RECIPIENT }]);
       await expect(sendNextInvoice()).rejects.toThrow("network");
       await expect(sendNextInvoice()).resolves.toBe(true);
       expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0]);
@@ -64,8 +65,8 @@ describe("Shopify invoices", () => {
       expect(db.mock.calls.at(-1)?.[0]).toContain("status = 'sent'");
       await expect(sendNextInvoice()).resolves.toBe(false);
       expect(send).toHaveBeenCalledTimes(2);
-      expect(send.mock.calls[1][0].to).toBe(INVOICE_TEST_RECIPIENT);
-      expect(send.mock.calls[1][0].bcc).toBe(INVOICE_TEST_RECIPIENT);
+      expect(send.mock.calls[1][0].to).toBe("customer@example.test");
+      expect(send.mock.calls[1][0].bcc).toBe(FORMER_INVOICE_TEST_RECIPIENT);
     } finally {
       send.mockRestore();
       db.mockReset();

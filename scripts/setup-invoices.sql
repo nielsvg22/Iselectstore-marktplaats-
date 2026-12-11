@@ -19,3 +19,5 @@ ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS delivery_revision integer NO
 ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS preview_png bytea;
 ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS order_name text;
 ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS buyer_name text;
+
+ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS delivery_authorized boolean NOT NULL DEFAULT false;

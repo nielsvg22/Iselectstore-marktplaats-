@@ -828,30 +828,52 @@ export async function getOrderForShipment(orderId: string): Promise<{
   name: string;
   orderNumber: number;
   currency: string;
+  financialStatus?: string;
+  fulfillmentStatus: string;
+  cancelled: boolean;
+  test: boolean;
+  shippingRates: string[];
+  subtotal: string;
+  totalTax: string;
+  taxesIncluded: boolean;
+  completeLineItems: boolean;
   email?: string;
   phone?: string;
   shippingAddress?: { name?: string; company?: string; address1?: string; address2?: string; zip?: string; city?: string; country?: string; countryCode?: string; phone?: string };
-  lineItems: { title: string; quantity: number; price: string; giftCard?: boolean; imageUrl?: string }[];
+  lineItems: { title: string; quantity: number; price: string; giftCard?: boolean; requiresShipping?: boolean; imageUrl?: string }[];
 } | null> {
   const data = await shopifyGraphQL<{
     order: {
       name: string;
       currencyCode: string;
+      displayFinancialStatus: string | null;
+      displayFulfillmentStatus: string;
+      cancelledAt: string | null;
+      test: boolean;
+      taxesIncluded: boolean;
+      currentSubtotalPriceSet: { shopMoney: { amount: string } };
+      currentTotalTaxSet: { shopMoney: { amount: string } };
+      shippingLines: { nodes: { title: string }[]; pageInfo: { hasNextPage: boolean } };
       email: string | null;
       phone: string | null;
       shippingAddress: { name: string | null; company: string | null; address1: string | null; address2: string | null; zip: string | null; city: string | null; country: string | null; countryCodeV2: string | null; phone: string | null } | null;
-      lineItems: { nodes: { title: string; variantTitle: string | null; currentQuantity: number; isGiftCard: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; image: { url: string } | null; variant: { image: { url: string } | null } | null }[] };
+      lineItems: { pageInfo: { hasNextPage: boolean }; nodes: { title: string; variantTitle: string | null; currentQuantity: number; requiresShipping: boolean; isGiftCard: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; image: { url: string } | null; variant: { image: { url: string } | null } | null }[] };
     } | null;
   }>(`query ShipmentOrder($id: ID!) {
     order(id: $id) {
       name
       currencyCode
+      displayFinancialStatus displayFulfillmentStatus cancelledAt test taxesIncluded
+      currentSubtotalPriceSet { shopMoney { amount } }
+      currentTotalTaxSet { shopMoney { amount } }
+      shippingLines(first: 2) { nodes { title } pageInfo { hasNextPage } }
       email
       phone
       shippingAddress { name company address1 address2 zip city country countryCodeV2 phone }
       lineItems(first: 100) {
+        pageInfo { hasNextPage }
         nodes {
-          title variantTitle currentQuantity isGiftCard originalUnitPriceSet { shopMoney { amount } }
+          title variantTitle currentQuantity requiresShipping isGiftCard originalUnitPriceSet { shopMoney { amount } }
           image { url }
           variant { image { url } }
         }
@@ -867,6 +889,15 @@ export async function getOrderForShipment(orderId: string): Promise<{
     name: order.name,
     orderNumber: orderNumberMatch ? Number(orderNumberMatch[0]) : NaN,
     currency: order.currencyCode,
+    financialStatus: order.displayFinancialStatus ?? undefined,
+    fulfillmentStatus: order.displayFulfillmentStatus,
+    cancelled: Boolean(order.cancelledAt),
+    test: order.test,
+    shippingRates: order.shippingLines.pageInfo.hasNextPage ? [] : order.shippingLines.nodes.map(line => line.title),
+    subtotal: order.currentSubtotalPriceSet.shopMoney.amount,
+    totalTax: order.currentTotalTaxSet.shopMoney.amount,
+    taxesIncluded: order.taxesIncluded,
+    completeLineItems: !order.lineItems.pageInfo.hasNextPage,
     email: order.email ?? undefined,
     phone: order.phone ?? undefined,
     shippingAddress: order.shippingAddress ? {
@@ -887,6 +918,7 @@ export async function getOrderForShipment(orderId: string): Promise<{
         quantity: item.currentQuantity,
         price: item.originalUnitPriceSet.shopMoney.amount,
         giftCard: item.isGiftCard,
+        requiresShipping: item.requiresShipping,
         imageUrl: item.variant?.image?.url ?? item.image?.url ?? undefined,
       })),
   };

@@ -1,0 +1,28 @@
+import { query } from "../db";
+import { automaticPostnlRates, isAutomaticPostnlEnabled } from "./autoEligibility";
+import { getPostnlSettings } from "./settingsService";
+import { createShipmentForOrder } from "./shipment";
+
+export async function enqueuePaidPostnlOrder(shop: string, orderId: string, orderName: string, shippingTitles: string[]) {
+  if (!isAutomaticPostnlEnabled() || !shippingTitles.some(title => automaticPostnlRates().includes(title))) return;
+  const settings = await getPostnlSettings();
+  await query(`INSERT INTO postnl_shipments (shop_domain, order_id, order_name, status, test_mode)
+    VALUES ($1, $2, $3, 'auto_queued', $4) ON CONFLICT (shop_domain, order_id) DO NOTHING`,
+  [shop, orderId, orderName, settings.testMode]);
+}
+
+export async function processNextAutomaticPostnlOrder(shop: string): Promise<boolean> {
+  if (!isAutomaticPostnlEnabled()) return false;
+  const [job] = await query<{ order_id: string; test_mode: boolean }>(`UPDATE postnl_shipments
+    SET status = 'auto_checking', updated_at = now()
+    WHERE (shop_domain, order_id) = (
+      SELECT shop_domain, order_id FROM postnl_shipments WHERE shop_domain = $1
+        AND (status = 'auto_queued' OR (status = 'auto_checking' AND updated_at < now() - interval '3 minutes'))
+      ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
+    )
+    RETURNING order_id, test_mode`, [shop]);
+  if (!job) return false;
+
+  await createShipmentForOrder(shop, job.order_id, { testMode: job.test_mode });
+  return true;
+}

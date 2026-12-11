@@ -222,3 +222,21 @@ de Shipping Status API of PostNL support dat apart bevestigt).
 | API-routes | `app/api/shopify/postnl/*`, `app/api/postnl/settings` |
 | Shopify-extensie | `extensions/iselect-order-postnl-action/` |
 | DB-migratie | `scripts/setup-postnl.sql` |
+
+## Automatisch aanmelden bij betaling
+
+`POSTNL_AUTO_LABELS_ENABLED=true` schakelt de wachtrij in. Stel
+`POSTNL_AUTO_SHIPPING_RATES` in op de exacte Shopify-tariefnamen, gescheiden
+door `|`. Voor iSelectStore is het gecontroleerde tarief `Aangetekend`.
+`CRON_SECRET` beschermt de worker. Een betaalmelding plaatst uitsluitend
+nieuwe orders in de wachtrij. De worker haalt de actuele order bij Shopify op.
+
+De automatische route accepteert één verzendbaar artikel in één pakket,
+een Nederlands adres, euro's en een ondubbelzinnige productwaarde na korting.
+Onzekere orders verschijnen in Shopify met een reden voor handmatige controle.
+De gekozen sandbox- of productieomgeving blijft aan de wachtrijtaak verbonden.
+Productierechten blijven vereist wanneer verzekering of ontvangstcode nodig is.
+De route registreert de zending en bewaart de barcode zonder Shopify-fulfillment
+aan te maken. Een onzekere uitkomst bij PostNL leidt nooit automatisch tot een
+tweede aanmelding. Gebruik de officiële app niet als tweede labelbron voor
+dezelfde bestelling.

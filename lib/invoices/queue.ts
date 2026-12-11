@@ -2,7 +2,7 @@ import { query } from "@/lib/db";
 import { createEmailProvider } from "@/services/notifications/emailProviderFactory";
 import { buildInvoiceEmail } from "./email";
 
-import { INVOICE_TEST_RECIPIENT } from "./testRecipient";
+import { FORMER_INVOICE_TEST_RECIPIENT, invoiceCustomerEmail } from "./recipients";
 
 interface Delivery {
   shop_domain: string;
@@ -29,18 +29,22 @@ export async function sendNextInvoice(): Promise<boolean> {
   // Resend's idempotency keys expire after 24 hours. Unresolved deliveries
   // after 20 hours require review before attempting another send.
   await query(`UPDATE order_invoices SET status = 'review'
-    WHERE status = 'pending' AND first_attempt_at <= now() - interval '20 hours'`);
+    WHERE status = 'pending' AND delivery_authorized AND first_attempt_at <= now() - interval '20 hours'`);
   const [invoice] = await query<Delivery>(`UPDATE order_invoices
-    SET status = CASE WHEN $1 THEN 'review' ELSE 'pending' END,
+    SET status = CASE WHEN $2 THEN 'review' ELSE 'pending' END,
         next_attempt_at = now() + interval '2 minutes',
         first_attempt_at = COALESCE(first_attempt_at, now())
     WHERE (shop_domain, order_id) = (
       SELECT shop_domain, order_id FROM order_invoices
-      WHERE status = 'pending' AND next_attempt_at <= now()
+      WHERE status = 'pending' AND delivery_authorized AND next_attempt_at <= now()
+        AND lower(btrim(email)) <> $1 AND invoice_number NOT LIKE 'TEST-%'
       ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    RETURNING shop_domain, order_id, invoice_number, email, pdf_data, delivery_revision, order_name, buyer_name`, [provider.name === "smtp"]);
+    RETURNING shop_domain, order_id, invoice_number, email, pdf_data, delivery_revision, order_name, buyer_name`, [FORMER_INVOICE_TEST_RECIPIENT, provider.name === "smtp"]);
   if (!invoice) return false;
+  const to = invoiceCustomerEmail(invoice.email);
+  if (!to || invoice.invoice_number.startsWith("TEST-")) return false;
+  const bcc = process.env.INVOICE_BCC_EMAIL?.trim();
 
   const { html, text } = buildInvoiceEmail({
     logoUrl: logoUrl(),
@@ -49,8 +53,8 @@ export async function sendNextInvoice(): Promise<boolean> {
     customerName: invoice.buyer_name || undefined,
   });
   const result = await provider.send({
-    to: invoice.email,
-    bcc: INVOICE_TEST_RECIPIENT,
+    to,
+    bcc: bcc && bcc.toLowerCase() !== to.toLowerCase() ? bcc : undefined,
     subject: `Je iSelectStore-factuur ${invoice.invoice_number}`,
     html,
     text,

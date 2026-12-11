@@ -54,13 +54,14 @@ export function InvoiceDetails() {
     <s-stack direction="block" gap="base">
       <s-stack direction="inline" gap="base">
         {invoice?.pdf_path && <s-button href={BACKEND_URL + invoice.pdf_path} target="_blank">Print factuur</s-button>}
-        {(invoice?.status === "sent" || invoice?.status === "review") &&
-          <s-button disabled={busy} onClick={resend}>Opnieuw verzenden</s-button>}
+        {(invoice?.status === "sent" || invoice?.status === "review" || invoice?.status === "draft") &&
+          <s-button disabled={busy} onClick={resend}>{invoice.status === "draft" ? "Factuur verzenden" : "Opnieuw verzenden"}</s-button>}
         <s-button variant="secondary" disabled={busy} onClick={reload}>Vernieuwen</s-button>
       </s-stack>
       {busy && <s-text>Factuurgegevens ophalen…</s-text>}
       {invoice && <s-text>Factuur {invoice.invoice_number}</s-text>}
       {invoice?.status === "sent" && <s-text>Factuur per e-mail verstuurd.</s-text>}
+      {invoice?.status === "draft" && <s-text>De factuur is klaar om handmatig te mailen.</s-text>}
       {invoice?.status === "pending" && <s-text>De factuur staat klaar voor verzending per e-mail.</s-text>}
       {invoice?.status === "test_blocked" && <s-text>Factuurmail overgeslagen. Verzenden staat in teststand.</s-text>}
       {invoice?.status === "review" && <s-text>Controleer de factuurmail voordat je die opnieuw verstuurt.</s-text>}

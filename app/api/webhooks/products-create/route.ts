@@ -14,6 +14,7 @@ import { autoPostProductToFacebook } from "@/lib/facebook/autoSync";
 import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
 import { checkTemplateCompletenessAndNotify } from "@/lib/catalog/completenessCheck";
 import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
+import { isLinkedWoocommerceProduct } from "@/lib/woocommerce/productLink";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -129,7 +130,7 @@ export async function POST(req: NextRequest) {
     // Shopify retry the delivery — stacking MORE of this same work on top
     // and tipping the account over its 2-req/s Admin API rate limit
     // (confirmed live: 429 "Exceeded 2 calls per second").
-    if (!isWoocommerceImport && product.status === "active") {
+    if (product.status === "active" && !(await isLinkedWoocommerceProduct(productId))) {
       const imagesUnchanged = watermarkResult?.processed === 0 && watermarkResult.errors === 0;
       autoCreateGoedgeplaatstConceptAd(productId, { listingData: imagesUnchanged ? listingData : undefined }).catch(() => {
         /* autoCreateGoedgeplaatstConceptAd already logs its own failures */

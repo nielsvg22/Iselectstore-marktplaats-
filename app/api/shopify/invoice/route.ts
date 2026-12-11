@@ -3,6 +3,7 @@ import { authenticateExtensionRequest } from "@/lib/auth/extensionRequest";
 import { query } from "@/lib/db";
 import { invoicePdfPath, invoicePreviewPath } from "@/lib/invoices/pdfLink";
 import { createInvoiceFromOrder } from "@/lib/invoices/fromOrder";
+import { FORMER_INVOICE_TEST_RECIPIENT } from "@/lib/invoices/recipients";
 import { handleExtensionOptions } from "@/lib/http/extensionCors";
 import { getOrderForInvoice } from "@/lib/shopify/client";
 
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Ongeldige bestelling." }, { status: 400, headers });
   }
 
-  const select = `SELECT invoice_number, status, sent_at FROM order_invoices WHERE shop_domain = $1 AND order_id = $2`;
+  const select = `SELECT invoice_number, CASE WHEN status = 'pending' AND NOT delivery_authorized THEN 'draft' ELSE status END AS status, sent_at FROM order_invoices WHERE shop_domain = $1 AND order_id = $2`;
   let [invoice] = await query<{ invoice_number: string; status: string; sent_at: string | null }>(select, [shop, orderId]);
   let reason: string | undefined;
 
@@ -73,12 +74,13 @@ export async function POST(request: NextRequest) {
 
   if (request.nextUrl.searchParams.get("action") === "resend") {
     const [invoice] = await query<{ status: string }>(`UPDATE order_invoices
-      SET status = 'pending', first_attempt_at = NULL, next_attempt_at = now(),
+      SET status = 'pending', delivery_authorized = true, first_attempt_at = NULL, next_attempt_at = now(),
           delivery_revision = delivery_revision + 1
-      WHERE shop_domain = $1 AND order_id = $2
+      WHERE shop_domain = $1 AND order_id = $2 AND lower(btrim(email)) <> $3 AND invoice_number NOT LIKE 'TEST-%'
         AND ((status = 'sent' AND sent_at <= now() - interval '30 seconds')
-          OR (status = 'review' AND first_attempt_at <= now() - interval '2 minutes'))
-      RETURNING status`, [shop, orderId]);
+          OR (status = 'review' AND first_attempt_at <= now() - interval '2 minutes')
+          OR (status = 'pending' AND NOT delivery_authorized AND first_attempt_at IS NULL))
+      RETURNING status`, [shop, orderId, FORMER_INVOICE_TEST_RECIPIENT]);
     if (!invoice) return NextResponse.json({ error: "Opnieuw verzenden is nu niet beschikbaar. Wacht tot de vorige poging is afgerond." }, { status: 409, headers });
     return NextResponse.json({ status: invoice.status }, { headers });
   }

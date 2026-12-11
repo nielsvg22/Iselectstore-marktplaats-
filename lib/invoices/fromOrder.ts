@@ -1,3 +1,4 @@
+import { invoiceCustomerEmail } from "./recipients";
 import { query } from "@/lib/db";
 import { getProductWarrantyMonths } from "@/lib/shopify/client";
 import { buildMarginInvoice } from "@/lib/invoices/pdf";
@@ -39,18 +40,10 @@ export type CreateInvoiceResult = { created: true } | { created: false; reason: 
  * safety checks, or an order could get an invoice through one path that the
  * other would have refused.
  *
- * Any qualifying paid order gets an invoice built and stored so staff can
- * view/print it, and queued for e-mailing to the actual customer — queue.ts
- * sends to invoice.email (bcc'd to INVOICE_TEST_RECIPIENT so delivery stays
- * monitorable) rather than only ever mailing the test address.
- *
- * A not-yet-sent invoice is a draft: every call rebuilds it from the order's
- * current Shopify line items, so editing an order (adding a line, fixing an
- * address) before the invoice goes out is reflected the next time anyone
- * opens it. Once an invoice has actually been e-mailed it's a dispatched
- * document and is never silently rewritten.
+ * Only a paid-order webhook authorizes automatic delivery. Opening an
+ * existing order can prepare the PDF without queuing an email.
  */
-export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceOrder): Promise<CreateInvoiceResult> {
+export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceOrder, authorizeDelivery = false): Promise<CreateInvoiceResult> {
   const seller = [process.env.INVOICE_SELLER_NAME, process.env.INVOICE_SELLER_ADDRESS,
     process.env.INVOICE_SELLER_POSTAL_CITY, process.env.INVOICE_SELLER_COUNTRY,
     process.env.INVOICE_SELLER_VAT_ID, process.env.INVOICE_SELLER_KVK];
@@ -96,10 +89,10 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
   const issuedAt = new Date();
   const number = `${issuedAt.getFullYear()}-${order.orderNumber}`;
   const orderId = order.adminGraphqlApiId;
-  const [existing] = await query<{ status: string }>(
-    "SELECT status FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]
+  const [existing] = await query<{ status: string; sent_at: string | null }>(
+    "SELECT status, sent_at FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]
   );
-  if (existing?.status === "sent") return { created: true };
+  if (existing?.sent_at || existing?.status === "sent" || existing?.status === "review") return { created: true };
 
   const productIds = [...new Set(order.lineItems.map(item => String(item.productId ?? "")).filter(id => /^\d+$/.test(id)))];
   const warranties = await getProductWarrantyMonths(productIds);
@@ -119,16 +112,17 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
       `${address.zip} ${address.city}`, address.country].filter((line): line is string => Boolean(line)),
     items, discount: (discount / 100).toFixed(2), shipping: (shipping / 100).toFixed(2), total: order.totalPrice,
   });
-  await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data, preview_png, order_name, buyer_name)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+  await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data, preview_png, order_name, buyer_name, delivery_authorized)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
     ON CONFLICT (shop_domain, order_id) DO UPDATE SET
       invoice_number = EXCLUDED.invoice_number,
       email = EXCLUDED.email,
       pdf_data = EXCLUDED.pdf_data,
       preview_png = EXCLUDED.preview_png,
       order_name = EXCLUDED.order_name,
-      buyer_name = EXCLUDED.buyer_name
-    WHERE order_invoices.status <> 'sent'`,
-    [shop, orderId, number, email, Buffer.from(pdf), previewPng, order.name, address.name ?? null]);
+      buyer_name = EXCLUDED.buyer_name,
+      delivery_authorized = order_invoices.delivery_authorized OR EXCLUDED.delivery_authorized
+    WHERE order_invoices.status = 'pending' AND order_invoices.first_attempt_at IS NULL AND order_invoices.sent_at IS NULL`,
+    [shop, orderId, number, email, Buffer.from(pdf), previewPng, order.name, address.name ?? null, authorizeDelivery && order.financialStatus === "paid" && Boolean(invoiceCustomerEmail(email))]);
   return { created: true };
 }
