@@ -1,0 +1,11 @@
+api_version = "2026-07"
+
+[[extensions]]
+name = "iSelectStore PostNL-verzending"
+handle = "iselect-order-postnl-action"
+uid = "3f7653ea-5c92-42f2-b183-7d95358ee1f9"
+type = "ui_extension"
+
+[[extensions.targeting]]
+module = "./src/PostnlAction.jsx"
+target = "admin.order-details.action.render"

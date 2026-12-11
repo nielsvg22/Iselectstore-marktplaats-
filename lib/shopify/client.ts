@@ -816,6 +816,135 @@ export async function getOrderForInvoice(orderId: string): Promise<{
   };
 }
 
+/**
+ * Fetches everything the PostNL shipment feature needs for an order: the
+ * shipping address (not billing — PostNL delivers there), a phone number
+ * and e-mail for the delivery-code/SMS contact fields, and the current
+ * (post-edit) line items with their value, mirroring getOrderForInvoice's
+ * currentQuantity handling so a removed line doesn't inflate the insured
+ * amount.
+ */
+export async function getOrderForShipment(orderId: string): Promise<{
+  name: string;
+  orderNumber: number;
+  currency: string;
+  email?: string;
+  phone?: string;
+  shippingAddress?: { name?: string; company?: string; address1?: string; address2?: string; zip?: string; city?: string; country?: string; countryCode?: string; phone?: string };
+  lineItems: { title: string; quantity: number; price: string; giftCard?: boolean; imageUrl?: string }[];
+} | null> {
+  const data = await shopifyGraphQL<{
+    order: {
+      name: string;
+      currencyCode: string;
+      email: string | null;
+      phone: string | null;
+      shippingAddress: { name: string | null; company: string | null; address1: string | null; address2: string | null; zip: string | null; city: string | null; country: string | null; countryCodeV2: string | null; phone: string | null } | null;
+      lineItems: { nodes: { title: string; variantTitle: string | null; currentQuantity: number; isGiftCard: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; image: { url: string } | null; variant: { image: { url: string } | null } | null }[] };
+    } | null;
+  }>(`query ShipmentOrder($id: ID!) {
+    order(id: $id) {
+      name
+      currencyCode
+      email
+      phone
+      shippingAddress { name company address1 address2 zip city country countryCodeV2 phone }
+      lineItems(first: 100) {
+        nodes {
+          title variantTitle currentQuantity isGiftCard originalUnitPriceSet { shopMoney { amount } }
+          image { url }
+          variant { image { url } }
+        }
+      }
+    }
+  }`, { id: orderId });
+
+  const order = data.order;
+  if (!order) return null;
+
+  const orderNumberMatch = order.name.match(/\d+/);
+  return {
+    name: order.name,
+    orderNumber: orderNumberMatch ? Number(orderNumberMatch[0]) : NaN,
+    currency: order.currencyCode,
+    email: order.email ?? undefined,
+    phone: order.phone ?? undefined,
+    shippingAddress: order.shippingAddress ? {
+      name: order.shippingAddress.name ?? undefined,
+      company: order.shippingAddress.company ?? undefined,
+      address1: order.shippingAddress.address1 ?? undefined,
+      address2: order.shippingAddress.address2 ?? undefined,
+      zip: order.shippingAddress.zip ?? undefined,
+      city: order.shippingAddress.city ?? undefined,
+      country: order.shippingAddress.country ?? undefined,
+      countryCode: order.shippingAddress.countryCodeV2 ?? undefined,
+      phone: order.shippingAddress.phone ?? undefined,
+    } : undefined,
+    lineItems: order.lineItems.nodes
+      .filter(item => item.currentQuantity > 0)
+      .map(item => ({
+        title: [item.title, item.variantTitle].filter(Boolean).join(" · "),
+        quantity: item.currentQuantity,
+        price: item.originalUnitPriceSet.shopMoney.amount,
+        giftCard: item.isGiftCard,
+        imageUrl: item.variant?.image?.url ?? item.image?.url ?? undefined,
+      })),
+  };
+}
+
+/**
+ * Creates a Shopify fulfillment for an order after a PostNL label has been
+ * generated, writing the tracking number/URL so the customer (and staff)
+ * can follow the shipment. notifyCustomer defaults to false to match the
+ * PostNL build brief's "voorkom dubbele notificaties" requirement — PostNL's
+ * own delivery-code flow already contacts the recipient.
+ */
+export async function createFulfillment(
+  orderId: string,
+  trackingNumber: string,
+  trackingUrl: string,
+  notifyCustomer: boolean
+): Promise<{ id: string } | { error: string }> {
+  const fulfillmentOrders = await shopifyGraphQL<{
+    order: { fulfillmentOrders: { nodes: { id: string; status: string; lineItems: { nodes: { id: string; remainingQuantity: number }[] } }[] } } | null;
+  }>(`query FulfillmentOrders($id: ID!) {
+    order(id: $id) {
+      fulfillmentOrders(first: 10) {
+        nodes { id status lineItems(first: 100) { nodes { id remainingQuantity } } }
+      }
+    }
+  }`, { id: orderId });
+
+  const openOrders = fulfillmentOrders.order?.fulfillmentOrders.nodes.filter(node => node.status === "OPEN" || node.status === "IN_PROGRESS") ?? [];
+  if (openOrders.length === 0) return { error: "Geen openstaande fulfillment order gevonden." };
+
+  const data = await shopifyGraphQL<{
+    fulfillmentCreate: { fulfillment: { id: string } | null; userErrors: { message: string }[] };
+  }>(`mutation CreateFulfillment($fulfillment: FulfillmentInput!) {
+    fulfillmentCreate(fulfillment: $fulfillment) {
+      fulfillment { id }
+      userErrors { message }
+    }
+  }`, {
+    fulfillment: {
+      notifyCustomer,
+      trackingInfo: { company: "PostNL", number: trackingNumber, url: trackingUrl },
+      lineItemsByFulfillmentOrder: openOrders.map(node => ({
+        fulfillmentOrderId: node.id,
+        fulfillmentOrderLineItems: node.lineItems.nodes
+          .filter(line => line.remainingQuantity > 0)
+          .map(line => ({ id: line.id, quantity: line.remainingQuantity })),
+      })),
+    },
+  });
+
+  if (data.fulfillmentCreate.userErrors.length > 0) {
+    return { error: data.fulfillmentCreate.userErrors.map(e => e.message).join(" ") };
+  }
+  if (!data.fulfillmentCreate.fulfillment) return { error: "Shopify gaf geen fulfillment terug." };
+  return { id: data.fulfillmentCreate.fulfillment.id };
+}
+
 export async function getProductIdsWithStock(productIds: string[]): Promise<string[]> {
   const { nodes } = await shopifyGraphQL<{
     nodes: ({ legacyResourceId: string; totalInventory: number | null } | null)[];

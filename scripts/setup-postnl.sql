@@ -1,0 +1,86 @@
+CREATE TABLE IF NOT EXISTS postnl_settings (
+  id serial PRIMARY KEY,
+  customer_number text,
+  customer_code text,
+  location_code text,
+  sender_name text,
+  sender_company text,
+  sender_street text,
+  sender_housenr text,
+  sender_housenr_ext text,
+  sender_zipcode text,
+  sender_city text,
+  sender_country text NOT NULL DEFAULT 'NL',
+  return_street text,
+  return_housenr text,
+  return_zipcode text,
+  return_city text,
+  return_country text NOT NULL DEFAULT 'NL',
+  label_format text NOT NULL DEFAULT 'A6',
+  label_description_template text NOT NULL DEFAULT '{order_number} - bestelling',
+  -- Insurance: round the insurable product value up to this step, capped at
+  -- the max. Both configurable here because PostNL does not publish one
+  -- universal staffel — the real ceiling/step depends on Twan's own
+  -- contract, so this must be tunable without a code change.
+  insurance_enabled boolean NOT NULL DEFAULT true,
+  insurance_step_cents integer NOT NULL DEFAULT 25000,
+  insurance_max_cents integer NOT NULL DEFAULT 500000,
+  -- Delivery code (ontvangstcode): required above this product value.
+  delivery_code_enabled boolean NOT NULL DEFAULT true,
+  delivery_code_min_value_cents integer NOT NULL DEFAULT 25000,
+  -- Product code + options used for an insured + delivery-code shipment.
+  -- 3087/004+020 is the best-documented combination found during research
+  -- (confirmed to be accepted without validation error against the real
+  -- PostNL production API in a confirm=false test) — kept configurable so
+  -- it can be corrected the moment PostNL/the account manager confirms the
+  -- definitive combination, without a code deploy.
+  product_code_insured text NOT NULL DEFAULT '3087',
+  product_option_characteristic text NOT NULL DEFAULT '004',
+  product_option_option text NOT NULL DEFAULT '020',
+  fulfillment_mode text NOT NULL DEFAULT 'manual', -- manual|automatic
+  notify_customer boolean NOT NULL DEFAULT false,
+  -- Safety gate: while true, every shipment is built and validated but never
+  -- sent to PostNL with confirm=true — it's held as 'blocked' until someone
+  -- flips this off deliberately, once the delivery-code behaviour has been
+  -- manually verified on real test labels.
+  test_mode boolean NOT NULL DEFAULT true,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS postnl_shipments (
+  shop_domain text NOT NULL,
+  order_id text NOT NULL,
+  order_name text,
+  barcode text,
+  product_code text,
+  insured_value_cents integer,
+  delivery_code_requested boolean NOT NULL DEFAULT false,
+  status text NOT NULL DEFAULT 'draft', -- draft|blocked|confirmed|error
+  block_reason text,
+  error_message text,
+  label_pdf bytea,
+  label_format text,
+  tracking_number text,
+  tracking_url text,
+  test_mode boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (shop_domain, order_id)
+);
+
+-- Added for richer status tracking (delivery-code/insurance confirmation
+-- state is never implied by a mere HTTP 200 — see postnl_shipments comments
+-- below) and for the technical-verification panel shown in the extension.
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS product_value_cents integer;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS delivery_code_status text NOT NULL DEFAULT 'not_applicable';
+-- delivery_code_status: not_applicable | enabled | requested | confirmed | unconfirmed | refused | blocked
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS insurance_status text NOT NULL DEFAULT 'not_applicable';
+-- insurance_status: not_applicable | enabled | requested | confirmed | unconfirmed | refused | blocked
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS http_status integer;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS api_version text;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS endpoint_used text;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS warnings jsonb;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS postnl_errors jsonb;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS sanitized_request jsonb;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS sanitized_response jsonb;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS preview_png bytea;

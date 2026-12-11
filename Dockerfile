@@ -40,11 +40,11 @@ ARG MARKTPLAATS_BROWSER_TEST=false
 RUN if [ "$MARKTPLAATS_BROWSER_TEST" = "true" ]; then \
       apt-get update && apt-get install -y --no-install-recommends \
         xvfb x11vnc fluxbox novnc websockify \
-        ca-certificates curl gosu \
+        ca-certificates curl gosu poppler-utils \
       && rm -rf /var/lib/apt/lists/*; \
     else \
       apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl gosu \
+        ca-certificates curl gosu poppler-utils \
       && rm -rf /var/lib/apt/lists/*; \
     fi
 
