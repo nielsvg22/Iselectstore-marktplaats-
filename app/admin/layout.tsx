@@ -28,7 +28,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <Script src="https://cdn.shopify.com/shopifycloud/app-bridge.js" strategy="afterInteractive" />
       {/* Shopify's own native-looking widgets (s-page/s-section/s-chip/s-badge/s-button/…) — the current, maintained replacement for the now-deprecated @shopify/polaris React package. Used by the Badges screen. */}
       <Script src="https://cdn.shopify.com/shopifycloud/polaris-1.js" strategy="afterInteractive" />
-      <UiNavMenu>
+      {/* Hidden by design: app-bridge.js still reads these links out of the
+          DOM to populate Shopify's real sidebar even while display:none —
+          without this, they render as a raw wall of unstyled inline text
+          at the top of the page whenever the nav hasn't been picked up yet
+          (e.g. opened outside the embedded iframe, or before app-bridge.js
+          finishes loading). */}
+      <UiNavMenu style={{ display: "none" }}>
         <a href="/admin" rel="home">Marktplaats</a>
         <a href="/admin/inventory">Voorraadmeldingen</a>
         <a href="/admin/inkoopverklaringen">Inkoopverklaringen</a>
