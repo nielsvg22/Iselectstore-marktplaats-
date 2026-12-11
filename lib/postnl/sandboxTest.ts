@@ -214,6 +214,7 @@ export async function runSandboxTest(shop: string, orderId: string, orderName: s
       customerNumber: settings.customerNumber,
       customerCode: settings.customerCode,
       locationCode: settings.locationCode,
+      customerEmail: settings.customerEmail ?? undefined,
       confirm: false,
     });
 

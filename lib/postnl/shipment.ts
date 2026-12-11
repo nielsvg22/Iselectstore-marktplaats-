@@ -383,6 +383,7 @@ export async function createShipmentForOrder(shop: string, orderId: string, auto
       customerNumber: settings.customerNumber!,
       customerCode: settings.customerCode!,
       locationCode: settings.locationCode!,
+      customerEmail: settings.customerEmail ?? undefined,
       confirm,
     });
 

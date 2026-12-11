@@ -4,6 +4,16 @@ export interface PostnlSettings {
   customerNumber: string | null;
   customerCode: string | null;
   locationCode: string | null;
+  /**
+   * PostNL's Shipment API has a top-level Customer.Email field ("E-mail
+   * address of the customer", confirmed in the Labelling API's own
+   * swagger). Filling this in is what makes PostNL send the automatic
+   * proof-of-shipment email at drop-off that Twan was used to getting when
+   * creating shipments through his own PostNL account — our Customer
+   * object never sent it before, which is why the counter started asking
+   * for a manually typed-in email instead.
+   */
+  customerEmail: string | null;
   senderName: string | null;
   senderCompany: string | null;
   senderStreet: string | null;
@@ -36,6 +46,7 @@ interface SettingsRow {
   customer_number: string | null;
   customer_code: string | null;
   location_code: string | null;
+  customer_email: string | null;
   sender_name: string | null;
   sender_company: string | null;
   sender_street: string | null;
@@ -69,6 +80,7 @@ function fromRow(row: SettingsRow): PostnlSettings {
     customerNumber: row.customer_number,
     customerCode: row.customer_code,
     locationCode: row.location_code,
+    customerEmail: row.customer_email,
     senderName: row.sender_name,
     senderCompany: row.sender_company,
     senderStreet: row.sender_street,
@@ -102,6 +114,7 @@ const DEFAULTS: PostnlSettings = {
   customerNumber: null,
   customerCode: null,
   locationCode: null,
+  customerEmail: null,
   senderName: null,
   senderCompany: null,
   senderStreet: null,
@@ -131,7 +144,7 @@ const DEFAULTS: PostnlSettings = {
 };
 
 const COLUMNS =
-  "customer_number, customer_code, location_code, sender_name, sender_company, sender_street, sender_housenr, sender_housenr_ext, sender_zipcode, sender_city, sender_country, return_street, return_housenr, return_zipcode, return_city, return_country, label_format, label_description_template, insurance_enabled, insurance_step_cents, insurance_max_cents, delivery_code_enabled, delivery_code_min_value_cents, product_code_insured, product_option_characteristic, product_option_option, fulfillment_mode, notify_customer, test_mode";
+  "customer_number, customer_code, location_code, customer_email, sender_name, sender_company, sender_street, sender_housenr, sender_housenr_ext, sender_zipcode, sender_city, sender_country, return_street, return_housenr, return_zipcode, return_city, return_country, label_format, label_description_template, insurance_enabled, insurance_step_cents, insurance_max_cents, delivery_code_enabled, delivery_code_min_value_cents, product_code_insured, product_option_characteristic, product_option_option, fulfillment_mode, notify_customer, test_mode";
 
 export async function getPostnlSettings(): Promise<PostnlSettings> {
   const rows = await query<SettingsRow>(`SELECT ${COLUMNS} FROM postnl_settings ORDER BY id ASC LIMIT 1`);
@@ -165,7 +178,7 @@ export async function updatePostnlSettings(
        insurance_enabled = $19, insurance_step_cents = $20, insurance_max_cents = $21,
        delivery_code_enabled = $22, delivery_code_min_value_cents = $23,
        product_code_insured = $24, product_option_characteristic = $25, product_option_option = $26,
-       notify_customer = $27, test_mode = $28, updated_at = now()
+       notify_customer = $27, test_mode = $28, customer_email = $29, updated_at = now()
      WHERE id = (SELECT id FROM postnl_settings ORDER BY id ASC LIMIT 1)`,
     [
       next.customerNumber, next.customerCode, next.locationCode,
@@ -176,7 +189,7 @@ export async function updatePostnlSettings(
       next.insuranceEnabled, next.insuranceStepCents, next.insuranceMaxCents,
       next.deliveryCodeEnabled, next.deliveryCodeMinValueCents,
       next.productCodeInsured, next.productOptionCharacteristic, next.productOptionOption,
-      next.notifyCustomer, next.testMode,
+      next.notifyCustomer, next.testMode, next.customerEmail,
     ]
   );
   return next;

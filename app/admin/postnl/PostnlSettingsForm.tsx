@@ -6,6 +6,7 @@ interface Settings {
   customerNumber: string | null;
   customerCode: string | null;
   locationCode: string | null;
+  customerEmail: string | null;
   senderName: string | null;
   senderCompany: string | null;
   senderStreet: string | null;
@@ -107,6 +108,11 @@ export function PostnlSettingsForm({ initial, keyStatus }: { initial: Settings; 
         <input type="text" value={settings.customerCode ?? ""} onChange={(e) => setSettings((s) => ({ ...s, customerCode: e.target.value }))} style={inputStyle()} />
         <label style={labelStyle()}>Locatiecode (BLS)</label>
         <input type="text" value={settings.locationCode ?? ""} onChange={(e) => setSettings((s) => ({ ...s, locationCode: e.target.value }))} style={inputStyle()} />
+        <label style={labelStyle()}>E-mailadres (voor het verzendbewijs bij de PostNL-balie)</label>
+        <input type="email" value={settings.customerEmail ?? ""} onChange={(e) => setSettings((s) => ({ ...s, customerEmail: e.target.value }))} style={inputStyle()} />
+        <p style={{ fontSize: 13, color: "#6b7280", marginTop: 4 }}>
+          Wordt meegestuurd als PostNL's <code>Customer.Email</code>-veld, zodat de balie dit niet meer handmatig vraagt — zoals voorheen bij zendingen via je eigen PostNL-account.
+        </p>
       </div>
 
       <div style={cardStyle()}>

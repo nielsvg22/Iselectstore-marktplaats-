@@ -105,7 +105,7 @@ function apiKey(testMode: boolean): string {
  */
 export async function requestPostnlLabel(
   request: PostnlShipmentRequest,
-  options: { testMode: boolean; customerNumber: string; customerCode: string; locationCode: string; confirm: boolean }
+  options: { testMode: boolean; customerNumber: string; customerCode: string; locationCode: string; customerEmail?: string; confirm: boolean }
 ): Promise<PostnlLabelResult> {
   const url = `${base(options.testMode)}${ENDPOINT_PATH}?confirm=${options.confirm ? "true" : "false"}`;
   const res = await fetch(url, {
@@ -116,6 +116,13 @@ export async function requestPostnlLabel(
         CustomerNumber: options.customerNumber,
         CustomerCode: options.customerCode,
         CollectionLocation: options.locationCode,
+        // Confirmed in the Labelling API's own swagger.json ("E-mail
+        // address of the customer"). Without this, PostNL has no email on
+        // file for the shipment, so a drop-off at the counter falls back
+        // to asking for one to be typed in manually instead of sending the
+        // proof-of-shipment email automatically, as it does when a
+        // shipment is created while logged into Twan's own PostNL account.
+        ...(options.customerEmail ? { Email: options.customerEmail } : {}),
       },
       Message: {
         MessageID: crypto.randomUUID(),
