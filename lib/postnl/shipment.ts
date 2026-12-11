@@ -408,7 +408,7 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
     // (PostNL never registers a label preview); for a confirmed shipment,
     // a mismatch or "not found" here sets verification_blocked, which the
     // API layer uses to withhold the label from release.
-    const registration = await verifyShipmentRegistration({
+    const runVerification = () => verifyShipmentRegistration({
       barcode: result.barcode,
       testMode: settings.testMode,
       wasConfirmed: confirm,
@@ -422,6 +422,23 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
       blocked: decision.deliveryCodeRequired || decision.insured,
       details: { checkedAt: new Date().toISOString(), expected: { productCode: request.ProductCodeDelivery, insuredValueCents: null, characteristic: null, option: null }, mismatches: [], error: err instanceof Error ? err.message : "Onbekende fout bij statuscontrole." },
     }));
+
+    let registration = await runVerification();
+    // PostNL's PRODUCTION Shipping Status system has a short indexing
+    // delay after a confirm=true submission — empirically confirmed: an
+    // immediate check came back "not found" for a real shipment that was
+    // present and fully correct (barcode, insured amount, ProductOptions)
+    // moments later. The sandbox mock has no such delay, so this retry
+    // only applies to a real confirmed (production) submission, and only
+    // when the first check found nothing at all — never for an actual
+    // mismatch, which is a real problem worth surfacing immediately.
+    if (confirm && registration.status === "not_found") {
+      for (const delayMs of [3000, 5000]) {
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+        registration = await runVerification();
+        if (registration.status !== "not_found") break;
+      }
+    }
     await saveRegistrationResult(shop, orderId, registration);
 
     if (confirm && settings.fulfillmentMode === "manual") {
