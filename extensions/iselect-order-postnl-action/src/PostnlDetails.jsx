@@ -51,6 +51,11 @@ export function PostnlDetails() {
   const [showPreview, setShowPreview] = useState(false);
   const [showTechnical, setShowTechnical] = useState(false);
 
+  const [mode, setMode] = useState(null);
+  const [modeBusy, setModeBusy] = useState(false);
+  const [modeMessage, setModeMessage] = useState("");
+  const [confirmingProduction, setConfirmingProduction] = useState(false);
+
   const [simulatedValue, setSimulatedValue] = useState("");
   const [simulatedPreview, setSimulatedPreview] = useState(null);
   const [sandboxTests, setSandboxTests] = useState([]);
@@ -80,6 +85,27 @@ export function PostnlDetails() {
       if (response.data?.testMode) void reloadSandboxTests();
     } else {
       setMessage(response.error);
+    }
+    void reloadMode();
+  }
+
+  async function reloadMode() {
+    const response = await request("/api/shopify/postnl/mode", "GET");
+    if (response.ok) setMode(response.data);
+  }
+
+  async function switchMode(testMode) {
+    setModeBusy(true);
+    setModeMessage("");
+    const token = await getIdToken();
+    const response = await callBackend("/api/shopify/postnl/mode", { method: "POST", token, timeoutMs: 15000, body: { testMode } });
+    setModeBusy(false);
+    setConfirmingProduction(false);
+    if (response.ok) {
+      setMode(response.data);
+      void reload();
+    } else {
+      setModeMessage(response.error);
     }
   }
 
@@ -196,9 +222,57 @@ export function PostnlDetails() {
 
   return (
     <s-stack direction="block" gap="loose">
+      <s-section heading="Modus">
+        <s-stack direction="block" gap="tight">
+          <s-stack direction="inline" gap="base" alignItems="center">
+            <s-text fontWeight="bold">Huidige modus: {mode?.testMode === false ? "PRODUCTIE" : "Sandbox (test)"}</s-text>
+          </s-stack>
+          <s-paragraph tone="subdued">
+            Dit is een instelling voor de hele winkel, niet alleen voor deze bestelling — wijzigen heeft invloed op
+            elke volgende PostNL-aanmelding totdat je hem weer terugzet.
+          </s-paragraph>
+          {mode?.testMode !== false && (
+            <s-stack direction="inline" gap="tight">
+              <s-button
+                variant="secondary"
+                disabled={modeBusy || !mode?.productionKeyConfigured || !mode?.productionRightsConfirmed}
+                onClick={() => setConfirmingProduction(true)}
+              >
+                Zet productiemodus aan
+              </s-button>
+              {!mode?.productionRightsConfirmed && <s-text tone="subdued">Productierechten nog niet vrijgegeven.</s-text>}
+            </s-stack>
+          )}
+          {mode?.testMode === false && (
+            <s-stack direction="inline" gap="tight">
+              <s-button variant="secondary" disabled={modeBusy} onClick={() => switchMode(true)}>Terug naar sandbox</s-button>
+            </s-stack>
+          )}
+          {confirmingProduction && (
+            <s-banner tone="warning" heading="Weet je het zeker?">
+              <s-paragraph>
+                Je staat op het punt productiemodus te activeren. Een volgende klik op "Aanmelden bij PostNL" maakt
+                dan een ECHTE, betaalde PostNL-zending aan — niet meer alleen een sandboxlabel. De ontvangstcode- en
+                verzekeringsstatus blijven "Aangevraagd" totdat de Shipping Status API dit onafhankelijk bevestigt.
+              </s-paragraph>
+              <s-stack direction="inline" gap="tight">
+                <s-button disabled={modeBusy} onClick={() => switchMode(false)}>Ja, zet productiemodus aan</s-button>
+                <s-button variant="secondary" disabled={modeBusy} onClick={() => setConfirmingProduction(false)}>Annuleren</s-button>
+              </s-stack>
+            </s-banner>
+          )}
+          {modeMessage && <s-banner tone="critical" heading="Fout"><s-paragraph>{modeMessage}</s-paragraph></s-banner>}
+        </s-stack>
+      </s-section>
+
       {data?.testMode && (
         <s-banner tone="info" heading="Testmodus – er wordt geen echte zending aangemaakt.">
           <s-paragraph>Deze aanvraag gaat naar de PostNL-sandbox met een aparte sandbox-API-sleutel. Er wordt geen echte bestelling verzonden of gefactureerd.</s-paragraph>
+        </s-banner>
+      )}
+      {data && data.testMode === false && (
+        <s-banner tone="warning" heading="PRODUCTIE ACTIEF — dit maakt een echte, betaalde PostNL-zending aan.">
+          <s-paragraph>Klikken op "Aanmelden bij PostNL" hieronder stuurt een definitieve (confirm=true) aanvraag naar PostNL's productieomgeving.</s-paragraph>
         </s-banner>
       )}
       {message && <s-banner tone="critical" heading="Fout"><s-paragraph>{message}</s-paragraph></s-banner>}
@@ -457,7 +531,11 @@ export function PostnlDetails() {
       )}
 
       <s-stack direction="inline" gap="base">
-        {!hasResult && <s-button variant="primary" disabled={busy || !order || preview?.blocked} onClick={submit}>Aanmelden bij PostNL</s-button>}
+        {!hasResult && (
+          <s-button variant="primary" disabled={busy || !order || preview?.blocked} onClick={submit}>
+            {data?.testMode === false ? "Aanmelden bij PostNL (PRODUCTIE — echte zending)" : "Aanmelden bij PostNL"}
+          </s-button>
+        )}
         {hasResult && shipment.label_path && (
           <>
             <s-button onClick={() => setShowPreview(v => !v)}>{showPreview ? "Label verbergen" : "Verzendlabel bekijken"}</s-button>

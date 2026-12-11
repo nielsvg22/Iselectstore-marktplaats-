@@ -161,6 +161,29 @@ bevestiging) nog via:
 3. **Track & Trace** — alleen voor een echte (production, confirm=true)
    zending.
 
+## Sandbox/productie wisselen vanuit Shopify
+
+Via "Meer acties → Verzenden met PostNL" kan Twan zelf wisselen tussen
+sandbox en productie (`app/api/shopify/postnl/mode/route.ts`, een
+geauthenticeerde route — geen API-key zichtbaar of instelbaar vanuit
+Shopify). Dit is een instelling voor de hele winkel (in `postnl_settings`),
+niet per bestelling. Naar productie wisselen vereist zowel
+`POSTNL_API_KEY` als `POSTNL_PRODUCTION_RIGHTS_CONFIRMED=true`; zonder een
+van beide weigert de route de wissel. Een extra bevestigingsstap in de
+pop-up voorkomt een onbedoelde klik. Zodra productie actief is, toont het
+scherm een duidelijke waarschuwingsbanner en verandert de aanmeldknop in
+"Aanmelden bij PostNL (PRODUCTIE — echte zending)". De bestaande
+veiligheidslogica (blokkade bij ontbrekende verzekering/ontvangstcode,
+onafhankelijke Shipping Status-verificatie, handmatige fulfilment als
+standaard) verandert niet — alleen `confirm=true` i.p.v. `confirm=false`
+en de productie-host/-sleutel worden dan gebruikt.
+
+`POSTNL_PRODUCTION_RIGHTS_CONFIRMED=true` staat sinds 11-12-2026 aan, na
+expliciete instructie van Twan zelf — dit is een bewuste bedrijfsbeslissing
+van de accounthouder, niet een bevestiging door PostNL van de
+ontvangstcode/verzekering-combinatie zelf (die blijft "Aangevraagd" totdat
+de Shipping Status API of PostNL support dat apart bevestigt).
+
 ## Openstaande PostNL-rechten / bevestigingen
 
 - [ ] Bevestiging van PostNL dat `ProductOptions 004/020` daadwerkelijk de
