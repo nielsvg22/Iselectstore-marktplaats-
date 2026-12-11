@@ -17,6 +17,7 @@ interface Address {
 interface PaidOrder {
   admin_graphql_api_id: string;
   financial_status: string;
+  test?: boolean;
   order_number: number;
   name: string;
   created_at?: string;
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
       price: item.price,
       giftCard: item.gift_card,
     })),
-  });
+  }, order.test !== true);
   if (!result.created) return NextResponse.json({ skipped: result.reason });
   return NextResponse.json({ ok: true });
 }

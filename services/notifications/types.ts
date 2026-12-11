@@ -9,6 +9,7 @@ export interface EmailAttachment {
 
 export interface EmailPayload {
   to: string;
+  bcc?: string;
   subject: string;
   html: string;
   text?: string;
