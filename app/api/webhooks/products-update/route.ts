@@ -20,6 +20,7 @@ import { processProductNow } from "@/lib/soldImage/soldImageService";
 import { watermarkProductImages } from "@/lib/watermark/watermarkService";
 import { getShopifyListingData, hasPositiveInventory } from "@/lib/shopify/client";
 import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
+import { isLinkedWoocommerceProduct } from "@/lib/woocommerce/productLink";
 import { logSync } from "@/lib/logging";
 import { syncDescriptionNumbers } from "@/services/shopify/syncDescriptionNumbers";
 import { updateLifecycleState } from "@/services/catalog/lifecycleService";
@@ -137,7 +138,7 @@ export async function POST(req: NextRequest) {
   // watermark image forever otherwise (nothing else ever re-visits an
   // already-linked product) — that case forces a real image resync.
   if (hasPositiveInventory(product)) {
-    if (!isWoocommerceImport && product.status === "active") {
+    if (product.status === "active" && !(await isLinkedWoocommerceProduct(productId))) {
       const existingLink = await getLinkForShopifyProduct(productId).catch(() => null);
       // concept_status="error" rows store goedgeplaatst_ad_id="0" as a
       // placeholder (truthy string!) — only a genuinely succeeded concept

@@ -28,12 +28,9 @@ import { WOOCOMMERCE_SOURCE_NAMESPACE, WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURC
  *   (b) its id is already stored in woocommerce_product_link, which only
  *       ever gets a row written by (a).
  * A manually-created product's id is never in that table, so it is
- * structurally unreachable by every code path below — not a filter that
- * could have a bug, an actual absence of any lookup path that could find
- * it. custom.source=bestbuyphone (set atomically at creation, see below)
- * is the marker the webhook handlers use to gate GoedGeplaatst/Instagram/
- * TikTok/Facebook auto-sync away from these products — see
- * app/api/webhooks/products-create/route.ts and products-update/route.ts.
+ * structurally unreachable by every code path below. The webhook handlers
+ * exclude WooCommerce products using that link. New imports are created as
+ * drafts until the link has been saved.
  */
 
 interface LinkRow {
@@ -171,6 +168,7 @@ async function syncOneProduct(wc: WoocommerceProduct, stats: WoocommerceSyncStat
   if (!existing) {
     const created = await createProduct({
       title: wc.name,
+      status: "draft",
       body_html: bodyHtml,
       // "iSelectStore", not "BestBuyPhone": the main "Alle voorraad" storefront
       // collection is a smart collection keyed off vendor = "iSelectStore" —
@@ -182,20 +180,21 @@ async function syncOneProduct(wc: WoocommerceProduct, stats: WoocommerceSyncStat
       product_type: inferProductType(wc.name),
       images: images.map((src) => ({ src })),
       variants: [{ price: wc.price || "0.00", inventory_management: "shopify", inventory_policy: "deny", inventory_quantity: stockQuantity }],
-      // Set atomically with creation — never as a follow-up metafield
-      // write — so the products/create webhook (which fires the instant
-      // this call returns) sees custom.source=bestbuyphone from the very
-      // first delivery and gates GoedGeplaatst/Instagram/TikTok/Facebook
-      // away from this product immediately, with no race window where an
-      // auto-sync could fire first.
+      // Keep provenance visible to existing consumers of the Shopify field.
       metafields: [{ namespace: WOOCOMMERCE_SOURCE_NAMESPACE, key: WOOCOMMERCE_SOURCE_KEY, value: WOOCOMMERCE_SOURCE_VALUE, type: "single_line_text_field" }],
     });
-    await saveLink(wc.id, String(created.id), { descriptionHash, imagesHash, stockQuantity, wcStatus: wc.status, soldOut: stockQuantity === 0, contentSyncEnabled: true });
+    await saveLink(wc.id, String(created.id), { descriptionHash, imagesHash, stockQuantity, wcStatus: "import_pending", soldOut: stockQuantity === 0, contentSyncEnabled: true });
+    await updateProduct(String(created.id), { status: "active" });
+    await query("UPDATE woocommerce_product_link SET last_wc_status = $2 WHERE woocommerce_product_id = $1", [wc.id, wc.status]);
     await logSync({ shopifyProductId: String(created.id), action: "woocommerce_product_created", message: `Aangemaakt vanuit WooCommerce #${wc.id} "${wc.name}"` });
     stats.created++;
     return;
   }
 
+  // Resume if a previous run saved the link but activation failed.
+  if (existing.last_wc_status === "import_pending" && wc.status === "publish") {
+    await updateProduct(existing.shopify_product_id, { status: "active" });
+  }
   const contentChanged = existing.content_sync_enabled && (existing.last_description_hash !== descriptionHash || existing.last_images_hash !== imagesHash);
   const stockChanged = existing.last_stock_quantity !== stockQuantity;
   if (!contentChanged && !stockChanged && existing.last_wc_status === wc.status) {

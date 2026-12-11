@@ -97,13 +97,6 @@ export async function POST(req: NextRequest) {
   let linked = 0;
   for (const m of matched) {
     const wc = wcById.get(m.woocommerceId);
-    // Mark the existing (manually/bulk-imported) Shopify product as
-    // WooCommerce-sourced — same metafield the recurring sync sets at
-    // creation time for a brand-new product, so the webhook gating in
-    // products-create/update also applies to these going forward.
-    await setProductMetafields(String(m.shopifyId), [
-      { namespace: WOOCOMMERCE_SOURCE_NAMESPACE, key: WOOCOMMERCE_SOURCE_KEY, value: WOOCOMMERCE_SOURCE_VALUE, type: "single_line_text_field" },
-    ]).catch(() => {});
     // content_sync_enabled = false: per explicit instruction, these ~129
     // products only ever get their STOCK kept in sync from here on — never
     // their name/photos/description, which the earlier manual import
@@ -117,6 +110,13 @@ export async function POST(req: NextRequest) {
        ON CONFLICT (woocommerce_product_id) DO NOTHING`,
       [m.woocommerceId, String(m.shopifyId), wc ? stockQuantityFor(wc) : null, wc?.status ?? null]
     );
+    // Mark the existing (manually/bulk-imported) Shopify product as
+    // WooCommerce-sourced — same metafield the recurring sync sets at
+    // creation time for a brand-new product, so the webhook gating in
+    // products-create/update also applies to these going forward.
+    await setProductMetafields(String(m.shopifyId), [
+      { namespace: WOOCOMMERCE_SOURCE_NAMESPACE, key: WOOCOMMERCE_SOURCE_KEY, value: WOOCOMMERCE_SOURCE_VALUE, type: "single_line_text_field" },
+    ]).catch(() => {});
     linked++;
   }
   await logSync({ action: "woocommerce_reconcile", message: `${linked} bestaande producten gekoppeld (eenmalige backfill).` });
