@@ -27,22 +27,24 @@ export async function GET(request: NextRequest) {
   let [invoice] = await query<{ invoice_number: string; status: string; sent_at: string | null }>(select, [shop, orderId]);
   let reason: string | undefined;
 
-  // No invoice yet — this is normal for an order placed before the invoice
-  // feature existed, or one the orders/paid webhook missed. Build it now
-  // from the order's live Shopify data instead of only ever waiting for a
-  // webhook that already fired.
-  if (!invoice) {
+  // Until it's actually been e-mailed, an invoice is a draft: rebuild it
+  // from the order's current Shopify line items every time it's opened, so
+  // adding or removing a line (or fixing an address) before sending shows up
+  // immediately instead of only the first time an invoice is generated.
+  if (!invoice || invoice.status !== "sent") {
     try {
       const order = await getOrderForInvoice(orderId);
       const result = order ? await createInvoiceFromOrder(shop, order) : { created: false as const, reason: "order-not-found" };
       if (result.created) {
         [invoice] = await query<{ invoice_number: string; status: string; sent_at: string | null }>(select, [shop, orderId]);
-      } else {
+      } else if (!invoice) {
         reason = result.reason;
       }
     } catch (err) {
       console.error("[invoice-on-demand]", err instanceof Error ? err.message : err);
-      reason = "generation-failed";
+      // A transient failure to refresh shouldn't hide an invoice that
+      // already existed — just keep showing the last good version.
+      if (!invoice) reason = "generation-failed";
     }
   }
 

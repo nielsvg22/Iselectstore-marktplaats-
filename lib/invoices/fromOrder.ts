@@ -45,6 +45,12 @@ export type CreateInvoiceResult = { created: true } | { created: false; reason: 
  * the extension's "resend" action only ever touch rows whose e-mail matches
  * INVOICE_TEST_RECIPIENT, so a real customer's invoice is created but never
  * queued for sending until that restriction is lifted on purpose.
+ *
+ * A not-yet-sent invoice is a draft: every call rebuilds it from the order's
+ * current Shopify line items, so editing an order (adding a line, fixing an
+ * address) before the invoice goes out is reflected the next time anyone
+ * opens it. Once an invoice has actually been e-mailed it's a dispatched
+ * document and is never silently rewritten.
  */
 export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceOrder): Promise<CreateInvoiceResult> {
   const seller = [process.env.INVOICE_SELLER_NAME, process.env.INVOICE_SELLER_ADDRESS,
@@ -85,8 +91,10 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
 
   const number = `TEST-IS-${order.orderNumber}`;
   const orderId = order.adminGraphqlApiId;
-  const [existing] = await query("SELECT 1 FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]);
-  if (existing) return { created: true };
+  const [existing] = await query<{ status: string }>(
+    "SELECT status FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]
+  );
+  if (existing?.status === "sent") return { created: true };
 
   const productIds = [...new Set(order.lineItems.map(item => String(item.productId ?? "")).filter(id => /^\d+$/.test(id)))];
   const warranties = await getProductWarrantyMonths(productIds);
@@ -107,7 +115,12 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
     items, discount: (discount / 100).toFixed(2), shipping: (shipping / 100).toFixed(2), total: order.totalPrice,
   });
   await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data)
-    VALUES ($1, $2, $3, $4, $5) ON CONFLICT (shop_domain, order_id) DO NOTHING`,
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (shop_domain, order_id) DO UPDATE SET
+      invoice_number = EXCLUDED.invoice_number,
+      email = EXCLUDED.email,
+      pdf_data = EXCLUDED.pdf_data
+    WHERE order_invoices.status <> 'sent'`,
     [shop, orderId, number, email, Buffer.from(pdf)]);
   return { created: true };
 }
