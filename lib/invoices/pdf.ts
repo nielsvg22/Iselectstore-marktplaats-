@@ -171,6 +171,7 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
     const title = item.title.split("/", 1)[0].trim() || "Artikel";
     const rows = wrap(title, 24, quantityColumn - left - 113);
     subtotal += Math.round(Number(item.total) * 100);
+    const warrantyRow = item.warrantyMonths === undefined ? -1 : rows.length;
     if (item.warrantyMonths !== undefined) {
       rows.push(`Garantie: ${item.warrantyMonths} ${item.warrantyMonths === 1 ? "maand" : "maanden"}`);
     }
@@ -182,7 +183,7 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
         y += 56;
         tableHeader();
       }
-      text(row, left + 17, y + 14, 24);
+      text(row, left + 17, y + 14, 24, index === warrantyRow);
       if (index === 0) {
         text(String(item.quantity), quantityColumn, y + 14, 24, false, "center");
         text(amount.format(Number(item.total)), right - 17, y + 14, 24, false, "right");
