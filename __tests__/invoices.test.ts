@@ -30,7 +30,7 @@ describe("Shopify invoices", () => {
   });
 
   it("generates a printable multipage invoice with long line-item lists", async () => {
-    const bytes = await buildMarginInvoice({
+    const { pdf: bytes, previewPng } = await buildMarginInvoice({
       number: "IS-1234", orderName: "#1234", issuedAt: new Date("2026-12-11"), currency: "EUR",
       seller: ["iSelectStore", "Nederland"], buyer: ["Łukasz", "Voorbeeldstraat 10"],
       items: Array.from({ length: 60 }, () => ({ title: "iPhone – voorbeeld", quantity: 1, total: "15.00" })),
@@ -39,6 +39,7 @@ describe("Shopify invoices", () => {
     const pdf = await PDFDocument.load(bytes);
     expect(pdf.getPageCount()).toBeGreaterThan(1);
     expect(pdf.getPage(0).getWidth()).toBe(595);
+    expect(previewPng.length).toBeGreaterThan(0);
   });
 
   it("retry uses the original PDF and provider idempotency key", async () => {

@@ -26,7 +26,13 @@ export interface InvoiceDetails {
   total: string;
 }
 
-export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8Array> {
+export interface BuiltInvoice {
+  pdf: Uint8Array;
+  /** PNG of page 1, so the Admin UI extension can show a preview without an iframe/PDF viewer. */
+  previewPng: Buffer;
+}
+
+export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<BuiltInvoice> {
   if (!fontsReady) {
     const regular = GlobalFonts.registerFromPath(join(assets, "Poppins-Regular.ttf"), "iSelect Poppins");
     const bold = GlobalFonts.registerFromPath(join(assets, "Poppins-Bold.ttf"), "iSelect Poppins");
@@ -52,6 +58,7 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
   const date = new Intl.DateTimeFormat("nl-NL", { dateStyle: "long", timeZone: "Europe/Amsterdam" });
   let y = left;
   let pageNumber = 0;
+  let previewPng: Buffer | undefined;
 
   function font(size: number, bold = false) {
     ctx.font = `${bold ? "bold " : ""}${size}px "iSelect Poppins", sans-serif`;
@@ -110,8 +117,10 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
     text(termsLabel, left, footer + 18, 19);
     const termsWidth = ctx.measureText(termsLabel).width;
     text(`${pageNumber}`, right, footer + 18, 19, false, "right");
+    const pngBuffer = canvas.toBuffer("image/png");
+    if (pageNumber === 1) previewPng = pngBuffer;
     const page = pdf.addPage([595, 842]);
-    const image = await pdf.embedPng(canvas.toBuffer("image/png"));
+    const image = await pdf.embedPng(pngBuffer);
     page.drawImage(image, { x: 0, y: 0, width: 595, height: 842 });
     page.node.addAnnot(pdf.context.register(pdf.context.obj({
       Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
@@ -223,5 +232,6 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
   await addPage();
   // Keep the PDF data identical for mailing, print and subsequent sends.
   pdf.setTitle(`iSelectStore factuur ${invoice.number}`);
-  return pdf.save();
+  if (!previewPng) throw new Error("Invoice preview image was not captured.");
+  return { pdf: await pdf.save(), previewPng };
 }

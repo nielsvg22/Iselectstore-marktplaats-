@@ -112,7 +112,7 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
     warrantyMonths: warranties.get(String(item.productId ?? "")),
   }));
   const orderedAt = order.createdAt ? new Date(order.createdAt) : undefined;
-  const pdf = await buildMarginInvoice({
+  const { pdf, previewPng } = await buildMarginInvoice({
     number, orderName: order.name, issuedAt, currency: order.currency,
     orderedAt: orderedAt && Number.isFinite(orderedAt.getTime()) ? orderedAt : undefined,
     paymentMethod: order.paymentGatewayNames?.join(", "),
@@ -121,13 +121,14 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
       `${address.zip} ${address.city}`, address.country].filter((line): line is string => Boolean(line)),
     items, discount: (discount / 100).toFixed(2), shipping: (shipping / 100).toFixed(2), total: order.totalPrice,
   });
-  await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data)
-    VALUES ($1, $2, $3, $4, $5)
+  await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data, preview_png)
+    VALUES ($1, $2, $3, $4, $5, $6)
     ON CONFLICT (shop_domain, order_id) DO UPDATE SET
       invoice_number = EXCLUDED.invoice_number,
       email = EXCLUDED.email,
-      pdf_data = EXCLUDED.pdf_data
+      pdf_data = EXCLUDED.pdf_data,
+      preview_png = EXCLUDED.preview_png
     WHERE order_invoices.status <> 'sent'`,
-    [shop, orderId, number, email, Buffer.from(pdf)]);
+    [shop, orderId, number, email, Buffer.from(pdf), previewPng]);
   return { created: true };
 }

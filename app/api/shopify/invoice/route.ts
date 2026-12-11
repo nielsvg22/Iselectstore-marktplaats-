@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateExtensionRequest } from "@/lib/auth/extensionRequest";
 import { query } from "@/lib/db";
-import { invoicePdfPath } from "@/lib/invoices/pdfLink";
+import { invoicePdfPath, invoicePreviewPath } from "@/lib/invoices/pdfLink";
 import { createInvoiceFromOrder } from "@/lib/invoices/fromOrder";
 import { INVOICE_TEST_RECIPIENT } from "@/lib/invoices/testRecipient";
 import { handleExtensionOptions } from "@/lib/http/extensionCors";
@@ -50,7 +50,11 @@ export async function GET(request: NextRequest) {
 
   const secret = process.env.SHOPIFY_CLIENT_SECRET || process.env.SHOPIFY_APP_CLIENT_SECRET;
   return NextResponse.json({
-    invoice: invoice ? { ...invoice, pdf_path: secret ? invoicePdfPath(shop, orderId, secret) : null } : null,
+    invoice: invoice ? {
+      ...invoice,
+      pdf_path: secret ? invoicePdfPath(shop, orderId, secret) : null,
+      preview_path: secret ? invoicePreviewPath(shop, orderId, secret) : null,
+    } : null,
     reason: invoice ? undefined : reason,
   }, { headers });
 }
