@@ -111,7 +111,7 @@ export function PostnlSettingsForm({ initial, keyStatus }: { initial: Settings; 
         <label style={labelStyle()}>E-mailadres (voor het verzendbewijs bij de PostNL-balie)</label>
         <input type="email" value={settings.customerEmail ?? ""} onChange={(e) => setSettings((s) => ({ ...s, customerEmail: e.target.value }))} style={inputStyle()} />
         <p style={{ fontSize: 13, color: "#6b7280", marginTop: 4 }}>
-          Wordt meegestuurd als PostNL's <code>Customer.Email</code>-veld, zodat de balie dit niet meer handmatig vraagt — zoals voorheen bij zendingen via je eigen PostNL-account.
+          Wordt meegestuurd als PostNL&apos;s <code>Customer.Email</code>-veld, zodat de balie dit niet meer handmatig vraagt — zoals voorheen bij zendingen via je eigen PostNL-account.
         </p>
       </div>
 
