@@ -1,0 +1,53 @@
+import { PDFDocument } from "pdf-lib";
+import { describe, expect, it, vi } from "vitest";
+import { buildMarginInvoice } from "@/lib/invoices/pdf";
+import { INVOICE_TEST_RECIPIENT } from "@/lib/invoices/testRecipient";
+import { sendNextInvoice } from "@/lib/invoices/queue";
+import { query } from "@/lib/db";
+import { ResendEmailProvider } from "@/services/notifications/providers/resendProvider";
+
+vi.mock("@/lib/db", () => ({ query: vi.fn() }));
+
+describe("Shopify invoices", () => {
+  it("generates a printable multipage invoice with long line-item lists", async () => {
+    const bytes = await buildMarginInvoice({
+      number: "IS-1234", orderName: "#1234", issuedAt: new Date("2026-12-11"), currency: "EUR",
+      seller: ["iSelectStore", "Nederland"], buyer: ["Łukasz", "Voorbeeldstraat 10"],
+      items: Array.from({ length: 60 }, () => ({ title: "iPhone – voorbeeld", quantity: 1, total: "15.00" })),
+      discount: "19.00", shipping: "0.00", total: "881.00",
+    });
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBeGreaterThan(1);
+    expect(pdf.getPage(0).getWidth()).toBe(595);
+  });
+
+  it("retry uses the original PDF and provider idempotency key", async () => {
+    vi.stubEnv("EMAIL_PROVIDER", "resend");
+    vi.stubEnv("RESEND_API_KEY", "test");
+    vi.stubEnv("RESEND_FROM", "facturen@example.test");
+    const pdf = Buffer.from("original pdf");
+    const invoice = { shop_domain: "example.myshopify.com", order_id: "gid://shopify/Order/123",
+      invoice_number: "IS-123", email: INVOICE_TEST_RECIPIENT, pdf_data: pdf };
+    const db = vi.mocked(query);
+    const send = vi.spyOn(ResendEmailProvider.prototype, "send")
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce({ ok: true, provider: "resend" });
+    try {
+      db.mockResolvedValueOnce([]).mockResolvedValueOnce([invoice])
+        .mockResolvedValueOnce([]).mockResolvedValueOnce([invoice]).mockResolvedValueOnce([]);
+      db.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...invoice, email: "customer@example.test" }]);
+      await expect(sendNextInvoice()).rejects.toThrow("network");
+      await expect(sendNextInvoice()).resolves.toBe(true);
+      expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0]);
+      expect(send.mock.calls[1][0].attachments?.[0].content).toEqual(pdf);
+      expect(db.mock.calls.at(-1)?.[0]).toContain("status = 'sent'");
+      await expect(sendNextInvoice()).resolves.toBe(false);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1][0].to).toBe(INVOICE_TEST_RECIPIENT);
+    } finally {
+      send.mockRestore();
+      db.mockReset();
+      vi.unstubAllEnvs();
+    }
+  });
+});

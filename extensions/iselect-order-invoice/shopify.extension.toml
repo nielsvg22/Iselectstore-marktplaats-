@@ -1,0 +1,11 @@
+api_version = "2026-07"
+
+[[extensions]]
+name = "iSelectStore factuur"
+handle = "iselect-order-invoice"
+uid = "01418345-e271-1c87-ee8a-af7c140f2397063f17fc"
+type = "ui_extension"
+
+[[extensions.targeting]]
+module = "./src/InvoiceBlock.jsx"
+target = "admin.order-details.block.render"

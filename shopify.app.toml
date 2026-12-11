@@ -33,5 +33,9 @@ api_version = "2024-10"
   topics = [ "products/update" ]
   uri = "https://ucwekluofewm5m92pdptoxbh.85.190.105.138.sslip.io/api/webhooks/products-update"
 
+  [[webhooks.subscriptions]]
+  topics = [ "orders/paid" ]
+  uri = "/api/webhooks/orders-paid"
+
 [pos]
 embedded = false

@@ -13,6 +13,7 @@ export interface EmailPayload {
   html: string;
   text?: string;
   attachments?: EmailAttachment[];
+  idempotencyKey?: string;
 }
 
 export interface EmailSendResult {

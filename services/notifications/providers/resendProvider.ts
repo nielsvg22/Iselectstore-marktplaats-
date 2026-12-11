@@ -17,7 +17,9 @@ export class ResendEmailProvider implements EmailProvider {
   async send(payload: EmailPayload): Promise<EmailSendResult> {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      signal: AbortSignal.timeout(20_000),
       headers: {
+        ...(payload.idempotencyKey ? { "Idempotency-Key": payload.idempotencyKey } : {}),
         Authorization: `Bearer ${this.apiKey}`,
         "Content-Type": "application/json",
       },

@@ -126,6 +126,47 @@ function startSoldImageScheduler(serverPort) {
   setInterval(run, 60_000);
 }
 
+function startInvoiceScheduler(serverPort) {
+  const secret = process.env.CRON_SECRET;
+  if (process.env.INVOICE_MODE !== "margin-only" || !secret) return;
+  const { readFile } = require("node:fs/promises");
+  const { Client } = require("pg");
+  let schemaReady = false;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      if (!schemaReady) {
+        const migration = await readFile("scripts/setup-invoices.sql", "utf8");
+        const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000 });
+        try {
+          await client.connect();
+          await client.query("BEGIN");
+          await client.query("SELECT pg_advisory_xact_lock(61749012)");
+          await client.query(migration);
+          await client.query("COMMIT");
+          schemaReady = true;
+        } finally {
+          await client.end();
+        }
+      }
+      const response = await fetch(`http://127.0.0.1:${serverPort}/api/cron/invoices`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}` },
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!response.ok) console.error("[invoices] scheduler HTTP", response.status);
+    } catch (error) {
+      console.error("[invoices] scheduler failed:", error.message);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(run, 10_000);
+  setInterval(run, 15_000);
+}
+
 app
   .prepare()
   .then(() => {
@@ -147,6 +188,7 @@ app
       console.log(`> Ready on http://${hostname}:${port}`);
       startWoocommerceScheduler(port);
       startSoldImageScheduler(port);
+      startInvoiceScheduler(port);
     });
   })
   .catch((err) => {
