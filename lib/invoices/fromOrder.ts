@@ -62,10 +62,16 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
     return { created: false, reason: "invalid-order-id" };
   }
 
+  // Accept any status that implies payment went through at some point — a
+  // later refund/partial refund shouldn't freeze the invoice on its last
+  // pre-refund line items; only a status that means payment never completed
+  // (pending, authorized, voided, …) blocks it.
+  const PAID_FINANCIAL_STATUSES = new Set(["paid", "partially_paid", "partially_refunded", "refunded"]);
+
   const address = order.billingAddress;
   const email = order.email || order.contactEmail;
   if (!email) return { created: false, reason: "manual-review" };
-  if (order.financialStatus !== "paid" || order.currency !== "EUR" ||
+  if (!PAID_FINANCIAL_STATUSES.has(order.financialStatus) || order.currency !== "EUR" ||
       !/^0(?:\.0{1,2})?$/.test(order.totalTax) ||
       !Number.isSafeInteger(order.orderNumber) || !order.name ||
       !address?.name || !address.address1 || !address.zip || !address.city || !address.country ||
