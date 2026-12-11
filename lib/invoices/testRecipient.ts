@@ -1,6 +1,3 @@
-// Keep invoice emails restricted until production sending is explicitly enabled.
+// Invoice sending now goes to the real customer — kept blind-copied here so
+// delivery stays monitorable without any customer seeing it.
 export const INVOICE_TEST_RECIPIENT = "nielsfifa448@gmail.com";
-
-export function isInvoiceTestRecipient(email: string): boolean {
-  return email.trim().toLowerCase() === INVOICE_TEST_RECIPIENT;
-}

@@ -3,7 +3,6 @@ import { authenticateExtensionRequest } from "@/lib/auth/extensionRequest";
 import { query } from "@/lib/db";
 import { invoicePdfPath, invoicePreviewPath } from "@/lib/invoices/pdfLink";
 import { createInvoiceFromOrder } from "@/lib/invoices/fromOrder";
-import { INVOICE_TEST_RECIPIENT } from "@/lib/invoices/testRecipient";
 import { handleExtensionOptions } from "@/lib/http/extensionCors";
 import { getOrderForInvoice } from "@/lib/shopify/client";
 
@@ -76,10 +75,10 @@ export async function POST(request: NextRequest) {
     const [invoice] = await query<{ status: string }>(`UPDATE order_invoices
       SET status = 'pending', first_attempt_at = NULL, next_attempt_at = now(),
           delivery_revision = delivery_revision + 1
-      WHERE shop_domain = $1 AND order_id = $2 AND lower(btrim(email)) = $3
+      WHERE shop_domain = $1 AND order_id = $2
         AND ((status = 'sent' AND sent_at <= now() - interval '30 seconds')
           OR (status = 'review' AND first_attempt_at <= now() - interval '2 minutes'))
-      RETURNING status`, [shop, orderId, INVOICE_TEST_RECIPIENT]);
+      RETURNING status`, [shop, orderId]);
     if (!invoice) return NextResponse.json({ error: "Opnieuw verzenden is nu niet beschikbaar. Wacht tot de vorige poging is afgerond." }, { status: 409, headers });
     return NextResponse.json({ status: invoice.status }, { headers });
   }

@@ -31,6 +31,7 @@ export class SmtpEmailProvider implements EmailProvider {
       const info = await this.transporter.sendMail({
         from: this.from,
         to: payload.to,
+        bcc: payload.bcc,
         subject: payload.subject,
         html: payload.html,
         text: payload.text,

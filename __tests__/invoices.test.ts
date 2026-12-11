@@ -56,7 +56,7 @@ describe("Shopify invoices", () => {
     try {
       db.mockResolvedValueOnce([]).mockResolvedValueOnce([invoice])
         .mockResolvedValueOnce([]).mockResolvedValueOnce([invoice]).mockResolvedValueOnce([]);
-      db.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...invoice, email: "customer@example.test" }]);
+      db.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
       await expect(sendNextInvoice()).rejects.toThrow("network");
       await expect(sendNextInvoice()).resolves.toBe(true);
       expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0]);
@@ -65,6 +65,7 @@ describe("Shopify invoices", () => {
       await expect(sendNextInvoice()).resolves.toBe(false);
       expect(send).toHaveBeenCalledTimes(2);
       expect(send.mock.calls[1][0].to).toBe(INVOICE_TEST_RECIPIENT);
+      expect(send.mock.calls[1][0].bcc).toBe(INVOICE_TEST_RECIPIENT);
     } finally {
       send.mockRestore();
       db.mockReset();

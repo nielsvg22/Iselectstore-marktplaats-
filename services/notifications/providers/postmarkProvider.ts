@@ -25,6 +25,7 @@ export class PostmarkEmailProvider implements EmailProvider {
       body: JSON.stringify({
         From: this.from,
         To: payload.to,
+        ...(payload.bcc ? { Bcc: Array.isArray(payload.bcc) ? payload.bcc.join(",") : payload.bcc } : {}),
         Subject: payload.subject,
         HtmlBody: payload.html,
         TextBody: payload.text,

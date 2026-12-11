@@ -2,7 +2,7 @@ import { query } from "@/lib/db";
 import { createEmailProvider } from "@/services/notifications/emailProviderFactory";
 import { buildInvoiceEmail } from "./email";
 
-import { INVOICE_TEST_RECIPIENT, isInvoiceTestRecipient } from "./testRecipient";
+import { INVOICE_TEST_RECIPIENT } from "./testRecipient";
 
 interface Delivery {
   shop_domain: string;
@@ -31,17 +31,16 @@ export async function sendNextInvoice(): Promise<boolean> {
   await query(`UPDATE order_invoices SET status = 'review'
     WHERE status = 'pending' AND first_attempt_at <= now() - interval '20 hours'`);
   const [invoice] = await query<Delivery>(`UPDATE order_invoices
-    SET status = CASE WHEN $2 THEN 'review' ELSE 'pending' END,
+    SET status = CASE WHEN $1 THEN 'review' ELSE 'pending' END,
         next_attempt_at = now() + interval '2 minutes',
         first_attempt_at = COALESCE(first_attempt_at, now())
     WHERE (shop_domain, order_id) = (
       SELECT shop_domain, order_id FROM order_invoices
       WHERE status = 'pending' AND next_attempt_at <= now()
-        AND lower(btrim(email)) = $1
       ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    RETURNING shop_domain, order_id, invoice_number, email, pdf_data, delivery_revision, order_name, buyer_name`, [INVOICE_TEST_RECIPIENT, provider.name === "smtp"]);
-  if (!invoice || !isInvoiceTestRecipient(invoice.email)) return false;
+    RETURNING shop_domain, order_id, invoice_number, email, pdf_data, delivery_revision, order_name, buyer_name`, [provider.name === "smtp"]);
+  if (!invoice) return false;
 
   const { html, text } = buildInvoiceEmail({
     logoUrl: logoUrl(),
@@ -50,7 +49,8 @@ export async function sendNextInvoice(): Promise<boolean> {
     customerName: invoice.buyer_name || undefined,
   });
   const result = await provider.send({
-    to: INVOICE_TEST_RECIPIENT,
+    to: invoice.email,
+    bcc: INVOICE_TEST_RECIPIENT,
     subject: `Je iSelectStore-factuur ${invoice.invoice_number}`,
     html,
     text,

@@ -40,11 +40,9 @@ export type CreateInvoiceResult = { created: true } | { created: false; reason: 
  * other would have refused.
  *
  * Any qualifying paid order gets an invoice built and stored so staff can
- * view/print it — that part isn't restricted to the test address. Whether
- * it's ever e-mailed to the customer is a wholly separate gate: queue.ts and
- * the extension's "resend" action only ever touch rows whose e-mail matches
- * INVOICE_TEST_RECIPIENT, so a real customer's invoice is created but never
- * queued for sending until that restriction is lifted on purpose.
+ * view/print it, and queued for e-mailing to the actual customer — queue.ts
+ * sends to invoice.email (bcc'd to INVOICE_TEST_RECIPIENT so delivery stays
+ * monitorable) rather than only ever mailing the test address.
  *
  * A not-yet-sent invoice is a draft: every call rebuilds it from the order's
  * current Shopify line items, so editing an order (adding a line, fixing an

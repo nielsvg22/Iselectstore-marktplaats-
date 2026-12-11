@@ -26,6 +26,7 @@ export class ResendEmailProvider implements EmailProvider {
       body: JSON.stringify({
         from: this.from,
         to: payload.to,
+        ...(payload.bcc ? { bcc: payload.bcc } : {}),
         subject: payload.subject,
         html: payload.html,
         text: payload.text,
