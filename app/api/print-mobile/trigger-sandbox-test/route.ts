@@ -15,7 +15,15 @@ export async function POST(req: NextRequest) {
   if (authError) return authError;
 
   const orderNumber = `MOBIEL-TEST-${Date.now().toString().slice(-6)}`;
-  const result = await runSandboxTest("print-mobile-test", orderNumber, orderNumber, 50000);
+  let result;
+  try {
+    // runSandboxTest() throws synchronously (before its own try/catch) when
+    // PostNL isn't in test mode — surface that as a normal JSON error
+    // instead of an unhandled 500 with an empty body.
+    result = await runSandboxTest("print-mobile-test", orderNumber, orderNumber, 50000);
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "PostNL-sandboxtest is mislukt." }, { status: 409 });
+  }
 
   if (result.status !== "preview") {
     return NextResponse.json({ error: result.errorMessage || result.blockReason || "PostNL-sandboxtest is mislukt." }, { status: 502 });
