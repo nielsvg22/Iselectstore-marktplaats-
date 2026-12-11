@@ -145,7 +145,6 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
   rule(left, Math.max(177, sellerBottom + 3), right, coral);
   y = Math.max(y, sellerBottom + 39);
   text("FACTUUR", left, y, 52, true);
-  text("PROEFDOCUMENT", right, y + 18, 22, true, "right");
   y += 91;
 
   const buyerBottom = address(invoice.buyer, left, y, middle - left - 42);
@@ -220,8 +219,6 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
     y += 32;
   }
   text("Bijzondere regeling - gebruikte goederen", left, y, 21);
-  y += 37;
-  text("Proefdocument · niet voor de boekhouding", left, y, 21, true);
 
   await addPage();
   // Keep the PDF data identical for mailing, print and subsequent sends.
