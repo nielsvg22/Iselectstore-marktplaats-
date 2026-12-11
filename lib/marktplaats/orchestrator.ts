@@ -116,7 +116,23 @@ export async function buildProductPreview(shopifyProductId: string, listingData?
   const { mapping, attributes, source } = await getAttributesForProductType(product.product_type);
   const attributeResults = await mapProductToAttributes(template, data, mapping.l2CategoryId, attributes);
 
-  const imageUrls = product.images.sort((a, b) => a.position - b.position).map((img) => img.src);
+  // A derived photo (sold-sticker "verkocht-{id}.jpg" or watermark "wm-{id}.jpg")
+  // embeds its source image's own Shopify id in its filename — the same
+  // convention snippets/product-card.liquid already relies on. A retry that
+  // uploaded the derived photo but failed to remove the original leaves
+  // both sitting in product.images at once, which otherwise sends the same
+  // photo twice (once plain, once processed) to every ad channel. Drop the
+  // stale original whenever its processed replacement is also present.
+  const sortedImages = product.images.sort((a, b) => a.position - b.position);
+  const supersededSourceIds = new Set(
+    sortedImages
+      .map((img) => img.src.split("?")[0].split("/").pop() ?? "")
+      .map((filename) => filename.match(/^(?:verkocht|wm)-(\d+)/i)?.[1])
+      .filter((id): id is string => Boolean(id))
+  );
+  const imageUrls = sortedImages
+    .filter((img) => !supersededSourceIds.has(String(img.id)))
+    .map((img) => img.src);
   const price = Number(product.variants[0]?.price ?? 0);
   const rawBarcode = product.variants[0]?.barcode ?? null;
   const ean = rawBarcode && rawBarcode.trim().length > 0 ? rawBarcode.trim() : null;

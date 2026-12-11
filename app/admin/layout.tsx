@@ -35,6 +35,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <a href="/admin/lifecycle">28-dagen cleanup</a>
         <a href="/admin/content-engine">Content-kalender</a>
         <a href="/admin/postnl">PostNL verzenden</a>
+        <a href="/admin/badges">Badges</a>
       </UiNavMenu>
       {children}
     </>
