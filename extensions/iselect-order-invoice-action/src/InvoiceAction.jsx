@@ -6,7 +6,7 @@ export default async () => {
   render(
     <s-admin-action heading="iSelectStore factuur">
       <InvoiceDetails />
-      <s-button slot="secondary-actions" onClick={() => shopify.close()}>Sluiten</s-button>
+      <s-button slot="primary-action" onClick={() => globalThis.shopify?.close()}>Sluiten</s-button>
     </s-admin-action>,
     document.body
   );

@@ -2,15 +2,20 @@ import { useEffect, useState } from "preact/hooks";
 import { callBackend, getIdToken } from "../../shared/api.js";
 
 export function InvoiceDetails() {
-  const orderId = shopify.data.selected?.[0]?.id;
+  const orderId = globalThis.shopify?.data?.selected?.[0]?.id;
   const [invoice, setInvoice] = useState(null);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
 
   async function request(method) {
-    const token = await getIdToken();
-    if (!token || !orderId) return { ok: false, error: "Open de bestelling opnieuw in Shopify." };
-    return callBackend(`/api/shopify/invoice?id=${encodeURIComponent(orderId)}`, { method, token });
+    if (!orderId) return { ok: false, error: "Shopify heeft geen bestelling meegegeven. Open deze actie opnieuw vanuit de bestelling." };
+    try {
+      const token = await getIdToken();
+      if (!token) return { ok: false, error: "Shopify kon de sessie niet bevestigen. Probeer opnieuw." };
+      return await callBackend(`/api/shopify/invoice?id=${encodeURIComponent(orderId)}`, { method, token, timeoutMs: 10000 });
+    } catch {
+      return { ok: false, error: "De factuurstatus kon niet worden opgehaald. Probeer opnieuw." };
+    }
   }
 
   async function reload() {
@@ -18,7 +23,7 @@ export function InvoiceDetails() {
     setMessage("");
     const response = await request("GET");
     setBusy(false);
-    if (response.ok) setInvoice(response.data.invoice);
+    if (response.ok) setInvoice(response.data?.invoice ?? null);
     else setMessage(response.error);
   }
 
@@ -34,6 +39,7 @@ export function InvoiceDetails() {
 
   return (
     <s-stack direction="block" gap="base">
+      {busy && <s-text>Factuurgegevens ophalen…</s-text>}
       {invoice && <s-text>Factuur {invoice.invoice_number}</s-text>}
       {invoice?.status === "sent" && <s-text>Factuur per e-mail verstuurd.</s-text>}
       {invoice?.status === "pending" && <s-text>De factuur staat klaar voor verzending per e-mail.</s-text>}
