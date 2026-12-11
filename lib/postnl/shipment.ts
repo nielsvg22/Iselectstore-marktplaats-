@@ -4,6 +4,7 @@ import { decideInsurance } from "./insurance";
 import { requestPostnlLabel, PostnlApiError, PostnlShipmentRequest } from "./client";
 import { getOrderForShipment, createFulfillment } from "../shopify/client";
 import { rasterizeLabelPreview } from "./labelPreview";
+import { verifyShipmentRegistration, RegistrationCheckResult } from "./verification";
 
 /**
  * enabled        — the setting that would require this is on, but the order doesn't need it.
@@ -40,6 +41,11 @@ export interface ShipmentStatus {
   postnlErrors: unknown;
   sanitizedRequest: unknown;
   sanitizedResponse: unknown;
+  registrationStatus: string;
+  registrationCheckedAt: string | null;
+  registrationDetails: unknown;
+  verificationBlocked: boolean;
+  productCode: string | null;
 }
 
 interface ShipmentRow {
@@ -64,12 +70,18 @@ interface ShipmentRow {
   postnl_errors: unknown;
   sanitized_request: unknown;
   sanitized_response: unknown;
+  registration_status: string;
+  registration_checked_at: string | null;
+  registration_details: unknown;
+  verification_blocked: boolean;
+  product_code: string | null;
 }
 
 const SELECT_COLUMNS = `status, barcode, insured_value_cents, product_value_cents, delivery_code_requested,
   delivery_code_status, insurance_status, block_reason, error_message, tracking_number, tracking_url,
   test_mode, order_name, updated_at, http_status, api_version, endpoint_used, warnings, postnl_errors,
-  sanitized_request, sanitized_response`;
+  sanitized_request, sanitized_response, registration_status, registration_checked_at, registration_details,
+  verification_blocked, product_code`;
 
 function toStatus(row: ShipmentRow): ShipmentStatus {
   return {
@@ -93,6 +105,11 @@ function toStatus(row: ShipmentRow): ShipmentStatus {
     postnlErrors: row.postnl_errors,
     sanitizedRequest: row.sanitized_request,
     sanitizedResponse: row.sanitized_response,
+    registrationStatus: row.registration_status,
+    registrationCheckedAt: row.registration_checked_at,
+    registrationDetails: row.registration_details,
+    verificationBlocked: row.verification_blocked,
+    productCode: row.product_code,
   };
 }
 
@@ -159,6 +176,39 @@ function sanitizeResponse(raw: unknown): unknown {
     ...body,
     ResponseShipments: body.ResponseShipments.map(shipment => ({ ...shipment, Labels: shipment.Labels ? "(label PDF verwijderd uit technische details)" : undefined })),
   };
+}
+
+async function saveRegistrationResult(shop: string, orderId: string, result: RegistrationCheckResult) {
+  await query(
+    `UPDATE postnl_shipments SET registration_status = $1, registration_checked_at = $2, registration_details = $3,
+       verification_blocked = $4 WHERE shop_domain = $5 AND order_id = $6`,
+    [result.status, result.details.checkedAt, JSON.stringify(result.details), result.blocked, shop, orderId]
+  );
+}
+
+/**
+ * Independently re-checks (or checks for the first time) what PostNL's
+ * Shipping Status API has on file for this order's current shipment,
+ * without submitting anything new to PostNL. Used both right after a
+ * fresh submission and by the extension's "Status controleren" button.
+ */
+export async function recheckShipmentRegistration(shop: string, orderId: string): Promise<ShipmentStatus> {
+  const [row] = await query<ShipmentRow>(`SELECT ${SELECT_COLUMNS} FROM postnl_shipments WHERE shop_domain = $1 AND order_id = $2`, [shop, orderId]);
+  if (!row?.barcode) return (await getShipmentStatus(shop, orderId))!;
+
+  const settings = await getPostnlSettings();
+  const result = await verifyShipmentRegistration({
+    barcode: row.barcode,
+    testMode: row.test_mode,
+    wasConfirmed: row.status === "confirmed",
+    productCode: row.product_code ?? "3085",
+    insuredValueCents: row.insurance_status === "not_applicable" ? null : row.insured_value_cents,
+    deliveryCodeRequired: row.delivery_code_status !== "not_applicable",
+    productOptionCharacteristic: settings.productOptionCharacteristic,
+    productOptionOption: settings.productOptionOption,
+  });
+  await saveRegistrationResult(shop, orderId, result);
+  return (await getShipmentStatus(shop, orderId))!;
 }
 
 /**
@@ -351,6 +401,28 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
         shop, orderId,
       ]
     );
+
+    // Independent verification via PostNL's separate Shipping Status API —
+    // never trust our own submission as proof. For a sandbox preview
+    // (confirm=false) this correctly comes back "preview_not_registered"
+    // (PostNL never registers a label preview); for a confirmed shipment,
+    // a mismatch or "not found" here sets verification_blocked, which the
+    // API layer uses to withhold the label from release.
+    const registration = await verifyShipmentRegistration({
+      barcode: result.barcode,
+      testMode: settings.testMode,
+      wasConfirmed: confirm,
+      productCode: request.ProductCodeDelivery,
+      insuredValueCents: decision.insured ? Math.round(Number(decision.insuredValueEur) * 100) : null,
+      deliveryCodeRequired: decision.deliveryCodeRequired,
+      productOptionCharacteristic: settings.productOptionCharacteristic,
+      productOptionOption: settings.productOptionOption,
+    }).catch((err): RegistrationCheckResult => ({
+      status: "check_failed",
+      blocked: decision.deliveryCodeRequired || decision.insured,
+      details: { checkedAt: new Date().toISOString(), expected: { productCode: request.ProductCodeDelivery, insuredValueCents: null, characteristic: null, option: null }, mismatches: [], error: err instanceof Error ? err.message : "Onbekende fout bij statuscontrole." },
+    }));
+    await saveRegistrationResult(shop, orderId, registration);
 
     if (confirm && settings.fulfillmentMode === "manual") {
       // Manual fulfilment stays the default — the label/barcode is written

@@ -4,6 +4,7 @@ import { decideInsurance } from "./insurance";
 import { requestPostnlLabel, PostnlApiError, PostnlShipmentRequest } from "./client";
 import { rasterizeLabelPreview } from "./labelPreview";
 import type { ServiceStatus } from "./shipment";
+import { verifyShipmentRegistration, RegistrationCheckResult } from "./verification";
 
 // Entirely fictitious receiver, used for every sandbox test regardless of
 // the real order — a simulated product value must never carry a real
@@ -37,6 +38,10 @@ export interface SandboxTestResult {
   postnlErrors: unknown;
   sanitizedRequest: unknown;
   sanitizedResponse: unknown;
+  registrationStatus: string;
+  registrationCheckedAt: string | null;
+  registrationDetails: unknown;
+  verificationBlocked: boolean;
   createdAt: string;
 }
 
@@ -58,12 +63,18 @@ interface Row {
   postnl_errors: unknown;
   sanitized_request: unknown;
   sanitized_response: unknown;
+  registration_status: string;
+  registration_checked_at: string | null;
+  registration_details: unknown;
+  verification_blocked: boolean;
+  product_code: string | null;
   created_at: string;
 }
 
 const COLUMNS = `id, status, simulated_value_cents, insured_value_cents, delivery_code_requested,
   delivery_code_status, insurance_status, barcode, block_reason, error_message, http_status,
-  api_version, endpoint_used, warnings, postnl_errors, sanitized_request, sanitized_response, created_at`;
+  api_version, endpoint_used, warnings, postnl_errors, sanitized_request, sanitized_response,
+  registration_status, registration_checked_at, registration_details, verification_blocked, product_code, created_at`;
 
 function toResult(row: Row): SandboxTestResult {
   return {
@@ -84,6 +95,10 @@ function toResult(row: Row): SandboxTestResult {
     postnlErrors: row.postnl_errors,
     sanitizedRequest: row.sanitized_request,
     sanitizedResponse: row.sanitized_response,
+    registrationStatus: row.registration_status,
+    registrationCheckedAt: row.registration_checked_at,
+    registrationDetails: row.registration_details,
+    verificationBlocked: row.verification_blocked,
     createdAt: row.created_at,
   };
 }
@@ -220,6 +235,28 @@ export async function runSandboxTest(shop: string, orderId: string, orderName: s
         id,
       ]
     );
+
+    // Always resolves to "preview_not_registered" here, since this flow
+    // never uses confirm=true — run anyway for a consistent, honest signal
+    // in the UI rather than leaving it at "not_checked".
+    const registration = await verifyShipmentRegistration({
+      barcode: result.barcode,
+      testMode: true,
+      wasConfirmed: false,
+      productCode: request.ProductCodeDelivery,
+      insuredValueCents: decision.insured ? Math.round(Number(decision.insuredValueEur) * 100) : null,
+      deliveryCodeRequired: decision.deliveryCodeRequired,
+      productOptionCharacteristic: settings.productOptionCharacteristic,
+      productOptionOption: settings.productOptionOption,
+    }).catch((err): RegistrationCheckResult => ({
+      status: "check_failed",
+      blocked: false,
+      details: { checkedAt: new Date().toISOString(), expected: { productCode: request.ProductCodeDelivery, insuredValueCents: null, characteristic: null, option: null }, mismatches: [], error: err instanceof Error ? err.message : "Onbekende fout bij statuscontrole." },
+    }));
+    await query(
+      `UPDATE postnl_sandbox_tests SET registration_status = $1, registration_checked_at = $2, registration_details = $3, verification_blocked = $4 WHERE id = $5`,
+      [registration.status, registration.details.checkedAt, JSON.stringify(registration.details), registration.blocked, id]
+    );
   } catch (err) {
     const httpStatus = err instanceof PostnlApiError ? err.status : null;
     const errorsBody = err instanceof PostnlApiError ? (err.body as { Errors?: unknown })?.Errors ?? err.body : null;
@@ -234,6 +271,29 @@ export async function runSandboxTest(shop: string, orderId: string, orderName: s
 
   const [row] = await query<Row>(`SELECT ${COLUMNS} FROM postnl_sandbox_tests WHERE id = $1`, [id]);
   return toResult(row);
+}
+
+export async function recheckSandboxTestRegistration(id: number): Promise<SandboxTestResult | null> {
+  const [row] = await query<Row>(`SELECT ${COLUMNS} FROM postnl_sandbox_tests WHERE id = $1`, [id]);
+  if (!row?.barcode) return row ? toResult(row) : null;
+
+  const settings = await getPostnlSettings();
+  const registration = await verifyShipmentRegistration({
+    barcode: row.barcode,
+    testMode: true,
+    wasConfirmed: false,
+    productCode: row.product_code ?? "3085",
+    insuredValueCents: row.insurance_status === "not_applicable" ? null : row.insured_value_cents,
+    deliveryCodeRequired: row.delivery_code_status !== "not_applicable",
+    productOptionCharacteristic: settings.productOptionCharacteristic,
+    productOptionOption: settings.productOptionOption,
+  });
+  await query(
+    `UPDATE postnl_sandbox_tests SET registration_status = $1, registration_checked_at = $2, registration_details = $3, verification_blocked = $4 WHERE id = $5`,
+    [registration.status, registration.details.checkedAt, JSON.stringify(registration.details), registration.blocked, id]
+  );
+  const [updated] = await query<Row>(`SELECT ${COLUMNS} FROM postnl_sandbox_tests WHERE id = $1`, [id]);
+  return toResult(updated);
 }
 
 export async function getSandboxTestLabelPdf(id: number): Promise<Buffer | null> {

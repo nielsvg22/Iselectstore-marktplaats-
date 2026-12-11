@@ -16,6 +16,20 @@ function StatusBadge({ status }) {
   return <s-badge tone={info.tone}>{info.label}</s-badge>;
 }
 
+const REGISTRATION_BADGE = {
+  not_checked: { tone: "neutral", label: "Nog niet gecontroleerd" },
+  preview_not_registered: { tone: "info", label: "Niet geregistreerd (verwacht in testmodus)" },
+  verified: { tone: "success", label: "Geregistreerd bij PostNL" },
+  mismatch: { tone: "critical", label: "Afwijking gevonden" },
+  not_found: { tone: "critical", label: "Niet gevonden bij PostNL" },
+  check_failed: { tone: "warning", label: "Controle mislukt" },
+};
+
+function RegistrationBadge({ status }) {
+  const info = REGISTRATION_BADGE[status] || REGISTRATION_BADGE.not_checked;
+  return <s-badge tone={info.tone}>{info.label}</s-badge>;
+}
+
 const RESULT_STATUS_TEXT = {
   preview: "Testzending aangemaakt (sandbox) — geen echte, betaalde PostNL-zending.",
   confirmed: "Zending aangemeld bij PostNL.",
@@ -78,6 +92,36 @@ export function PostnlDetails() {
       setData(current => ({ ...current, shipment: response.data?.shipment ?? null }));
     } else {
       setMessage(response.error);
+    }
+  }
+
+  async function verifyRegistration() {
+    setBusy(true);
+    setMessage("");
+    const response = await request(`/api/shopify/postnl?id=${encodeURIComponent(orderId)}&action=verify`, "POST");
+    setBusy(false);
+    if (response.ok) {
+      setData(current => ({ ...current, shipment: response.data?.shipment ?? null }));
+    } else {
+      setMessage(response.error);
+    }
+  }
+
+  async function verifySandboxTest(testId) {
+    setSandboxBusy(true);
+    setSandboxMessage("");
+    try {
+      const token = await getIdToken();
+      const response = await callBackend(`/api/shopify/postnl/sandbox-test?id=${encodeURIComponent(orderId)}&action=verify`, {
+        method: "POST", token, timeoutMs: 20000, body: { testId },
+      });
+      if (response.ok) {
+        setSandboxTests(current => current.map(t => t.id === testId ? response.data.test : t));
+      } else {
+        setSandboxMessage(response.error);
+      }
+    } finally {
+      setSandboxBusy(false);
     }
   }
 
@@ -233,6 +277,42 @@ export function PostnlDetails() {
             </s-stack>
           </s-section>
 
+          <s-section heading="Onafhankelijke verificatie (PostNL Shipping Status API)">
+            <s-stack direction="block" gap="tight">
+              <s-stack direction="inline" gap="tight" alignItems="center">
+                <s-text>1. Aangevraagd bij PostNL:</s-text>
+                <s-badge tone="info">Ja</s-badge>
+              </s-stack>
+              <s-stack direction="inline" gap="tight" alignItems="center">
+                <s-text>2. Geregistreerd bij PostNL (onafhankelijk gecontroleerd):</s-text>
+                <RegistrationBadge status={shipment.registrationStatus} />
+              </s-stack>
+              <s-stack direction="inline" gap="tight" alignItems="center">
+                <s-text>3. Daadwerkelijk afgeleverd met ontvangstcode:</s-text>
+                <s-badge tone="neutral">Nog niet vast te stellen</s-badge>
+              </s-stack>
+              <s-paragraph tone="subdued">
+                Stap 3 kan dit systeem niet automatisch vaststellen — dat vereist een echte, afgeleverde zending en
+                bevestiging door PostNL zelf (zie POSTNL_INTEGRATION.md).
+              </s-paragraph>
+              {shipment.verificationBlocked && (
+                <s-banner tone="critical" heading="Label geblokkeerd voor verzending">
+                  <s-paragraph>
+                    PostNL's eigen Shipping Status API bevestigt het verzekerde bedrag en/of de ontvangstcode-optie
+                    niet (of niet correct) voor deze zending. Het verzendlabel wordt daarom niet vrijgegeven totdat
+                    dit is opgelost.
+                  </s-paragraph>
+                  {(shipment.registrationDetails?.mismatches ?? []).map((m, i) => <s-paragraph key={i}>{m}</s-paragraph>)}
+                  {shipment.registrationDetails?.error && <s-paragraph>{shipment.registrationDetails.error}</s-paragraph>}
+                </s-banner>
+              )}
+              {shipment.registrationCheckedAt && (
+                <s-paragraph tone="subdued">Laatst gecontroleerd: {new Date(shipment.registrationCheckedAt).toLocaleString("nl-NL")}</s-paragraph>
+              )}
+              <s-button variant="secondary" disabled={busy || !shipment.barcode} onClick={verifyRegistration}>Status controleren</s-button>
+            </s-stack>
+          </s-section>
+
           {shipment.preview_path && showPreview && (
             <s-section heading="Verzendlabel (voorbeeld)">
               <s-image src={BACKEND_URL + shipment.preview_path} alt="PostNL-verzendlabel" aspectRatio="420 / 298" border="base" borderRadius="base" />
@@ -248,6 +328,9 @@ export function PostnlDetails() {
                 <s-text>Ontvangstcodeparameter: Characteristic 004 / Option 020 (bron: postnl/postnl-magento2, isCodeAtDoor())</s-text>
                 <s-text>PostNL-waarschuwingen: {JSON.stringify(shipment.warnings ?? [])}</s-text>
                 <s-text>PostNL-validatiefouten: {JSON.stringify(shipment.postnlErrors ?? [])}</s-text>
+                <s-divider />
+                <s-text fontWeight="bold">Verificatie via Shipping Status API</s-text>
+                <s-text>{JSON.stringify(shipment.registrationDetails ?? {}, null, 2)}</s-text>
                 <s-divider />
                 <s-text fontWeight="bold">Geschoonde API-request</s-text>
                 <s-text>{JSON.stringify(shipment.sanitizedRequest ?? {}, null, 2)}</s-text>
@@ -321,6 +404,15 @@ export function PostnlDetails() {
                       <s-text>API-responsestatus: HTTP {test.httpStatus ?? "—"}</s-text>
                       {test.blockReason && <s-paragraph tone="subdued">{test.blockReason}</s-paragraph>}
                       {test.errorMessage && <s-paragraph tone="subdued">{test.errorMessage}</s-paragraph>}
+                      <s-stack direction="inline" gap="tight" alignItems="center">
+                        <s-text>Geregistreerd bij PostNL:</s-text>
+                        <RegistrationBadge status={test.registrationStatus} />
+                      </s-stack>
+                      {test.verificationBlocked && (
+                        <s-banner tone="critical" heading="Label geblokkeerd">
+                          {(test.registrationDetails?.mismatches ?? []).map((m, i) => <s-paragraph key={i}>{m}</s-paragraph>)}
+                        </s-banner>
+                      )}
                       <s-stack direction="inline" gap="tight">
                         {test.label_path && (
                           <>
@@ -331,6 +423,7 @@ export function PostnlDetails() {
                             <s-button href={BACKEND_URL + test.label_path} target="_blank">Printen</s-button>
                           </>
                         )}
+                        <s-button variant="secondary" disabled={sandboxBusy || !test.barcode} onClick={() => verifySandboxTest(test.id)}>Status controleren</s-button>
                         <s-button variant="secondary" onClick={() => setOpenTestTechnicalId(current => current === test.id ? null : test.id)}>
                           {openTestTechnicalId === test.id ? "Technische details verbergen" : "Technische testdetails bekijken"}
                         </s-button>
@@ -346,6 +439,8 @@ export function PostnlDetails() {
                           <s-text>Ontvangstcodeparameter: Characteristic 004 / Option 020</s-text>
                           <s-text>PostNL-waarschuwingen: {JSON.stringify(test.warnings ?? [])}</s-text>
                           <s-text>PostNL-validatiefouten: {JSON.stringify(test.postnlErrors ?? [])}</s-text>
+                          <s-text fontWeight="bold">Verificatie via Shipping Status API</s-text>
+                          <s-text>{JSON.stringify(test.registrationDetails ?? {}, null, 2)}</s-text>
                           <s-text fontWeight="bold">Geschoonde API-request</s-text>
                           <s-text>{JSON.stringify(test.sanitizedRequest ?? {}, null, 2)}</s-text>
                           <s-text fontWeight="bold">Geschoonde API-response</s-text>

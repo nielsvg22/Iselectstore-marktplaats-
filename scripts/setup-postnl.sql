@@ -84,3 +84,18 @@ ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS postnl_errors jsonb;
 ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS sanitized_request jsonb;
 ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS sanitized_response jsonb;
 ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS preview_png bytea;
+
+-- Independent verification via PostNL's own Shipping Status API
+-- (GET /shipment/v2/status/barcode/{barcode}) — a second, separate PostNL
+-- system that echoes back what it actually has on file for a barcode,
+-- not just what our own request claimed. See lib/postnl/verification.ts.
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS registration_status text NOT NULL DEFAULT 'not_checked';
+-- registration_status: not_checked|preview_not_registered|verified|mismatch|not_found|check_failed
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS registration_checked_at timestamptz;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS registration_details jsonb;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS verification_blocked boolean NOT NULL DEFAULT false;
+
+ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS registration_status text NOT NULL DEFAULT 'not_checked';
+ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS registration_checked_at timestamptz;
+ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS registration_details jsonb;
+ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS verification_blocked boolean NOT NULL DEFAULT false;

@@ -106,9 +106,51 @@ PostNL zelf. Daarom blijven `product_code_insured`,
 en blijft de status na een geslaagde aanvraag altijd `requested`, nooit
 `confirmed`, totdat een mens dat apart bij PostNL heeft geverifieerd.
 
+## Onafhankelijke verificatie via de Shipping Status API
+
+Naast de Labelling API (die het label genereert) roept dit systeem na iedere
+aanmelding automatisch ook PostNL's **Shipping Status API**
+(`GET /shipment/v2/status/barcode/{barcode}`, een los, tweede PostNL-systeem)
+aan — zie `lib/postnl/verification.ts`. Dit controleert, onafhankelijk van
+onze eigen aanvraag:
+
+- of de barcode daadwerkelijk bij PostNL bekend is (`confirm=false`-previews
+  horen hier terecht "niet gevonden" te zijn — dat is geen fout);
+- of `Amount.VerzekerdBedrag` overeenkomt met het automatisch berekende
+  verzekerde bedrag;
+- of `ProductOptions.CharacteristicCode`/`OptionCode` overeenkomt met
+  `004`/`020`;
+- of de geregistreerde productcode overeenkomt.
+
+Live getest: een `confirm=true`-sandboxzending (productcode 3087, €1250
+verzekerd) kwam terug met `ProductDescription: "Verhoogde Aansprakelijkheid
+Zending"`, `Amount.VerzekerdBedrag: "EUR1250.00"` en
+`ProductOptions: {CharacteristicCode:"4", OptionCode:"20"}` — onafhankelijke
+bevestiging dat PostNL's eigen systeem deze waarden heeft opgeslagen, niet
+alleen onze eigen aanvraag.
+
+**Drie aparte stadia** worden in het controlescherm getoond:
+1. **Aangevraagd** — wij hebben het bij PostNL ingediend.
+2. **Geregistreerd bij PostNL** — de Shipping Status API bevestigt
+   onafhankelijk dat barcode, verzekerd bedrag en ontvangstcode-optie
+   overeenkomen (`registration_status = 'verified'`).
+3. **Daadwerkelijk afgeleverd met ontvangstcode** — kan dit systeem niet
+   vaststellen; vereist een echte afgeleverde zending en bevestiging door
+   PostNL zelf.
+
+**Blokkade:** ontbreekt het verzekerde bedrag of de ontvangstcode-optie bij
+PostNL (`registration_status = 'mismatch'` of `'not_found'` voor een
+bevestigde zending), dan wordt `verification_blocked = true` gezet en geeft
+de API het labelpad niet meer vrij — de knoppen "Verzendlabel bekijken /
+downloaden / printen" verdwijnen, met een duidelijke waarschuwing in de
+plaats. Een "Status controleren"-knop laat de registratie op elk moment
+opnieuw ophalen zonder opnieuw bij PostNL aan te melden.
+
 ## Status: Aangevraagd → Bevestigd
 
-Dit systeem kan "Bevestigd" nooit zelf zetten. De enige betrouwbare routes:
+Naast de automatische Shipping Status-verificatie hierboven kan "Bevestigd"
+(in de zin van een menselijke, buiten-dit-systeem-om geverifieerde
+bevestiging) nog via:
 
 1. **PostNL technische servicedesk** — stuur ze een barcode plus de
    geschoonde request/response uit het scherm "Technische testdetails

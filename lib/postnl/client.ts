@@ -159,3 +159,94 @@ export async function requestPostnlLabel(
     apiVersion: API_VERSION,
   };
 }
+
+// Shipping Status API (v2) — a SEPARATE PostNL system from the Labelling
+// API above, confirmed live via its own swagger.json
+// (https://api-sandbox.postnl.nl/shipment/v2/status/swagger.json). Used to
+// independently verify what PostNL itself has on file for a barcode,
+// rather than trusting our own request as proof.
+const STATUS_API_VERSION = "v2";
+const STATUS_ENDPOINT_PATH = `/shipment/${STATUS_API_VERSION}/status/barcode`;
+
+export interface PostnlShippingStatus {
+  found: boolean;
+  httpStatus: number;
+  endpoint: string;
+  apiVersion: string;
+  raw: unknown;
+  barcode?: string;
+  productCode?: string;
+  productDescription?: string;
+  insuredValueCents?: number;
+  productOptionCharacteristicCode?: string;
+  productOptionCode?: string;
+  statusDescription?: string;
+}
+
+function parseEuroAmount(value: string | undefined): number | undefined {
+  // PostNL's status API returns amounts as "EUR1250.00" — not a separable
+  // {Currency, Value} pair like the Labelling API's own Amounts field.
+  if (!value) return undefined;
+  const match = value.match(/([\d.]+)\s*$/);
+  if (!match) return undefined;
+  return Math.round(Number(match[1]) * 100);
+}
+
+/**
+ * Looks up what PostNL's Shipping Status system has registered for a
+ * barcode. A `confirm=false` label preview is never registered here (the
+ * API returns a "No shipment found" warning, not an error) — that is the
+ * expected, correct result for a sandbox preview, not a failure.
+ */
+export async function getPostnlShippingStatus(barcode: string, testMode: boolean): Promise<PostnlShippingStatus> {
+  const url = `${base(testMode)}${STATUS_ENDPOINT_PATH}/${encodeURIComponent(barcode)}?detail=true&language=NL`;
+  const res = await fetch(url, {
+    method: "GET",
+    headers: { Accept: "application/json", apikey: apiKey(testMode) },
+    cache: "no-store",
+  });
+  const text = await res.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  if (!res.ok) {
+    throw new PostnlApiError(`PostNL-statuscontrole mislukt (HTTP ${res.status}).`, res.status, body);
+  }
+
+  const parsed = body as {
+    Warnings?: { Code?: string; Message?: string }[];
+    CompleteStatus?: { Shipment?: Record<string, unknown> };
+    CurrentStatus?: { Shipment?: Record<string, unknown> };
+  };
+  const notFound = parsed.Warnings?.some(w => w.Message === "No shipment found" || w.Code === "2");
+  if (notFound || (!parsed.CompleteStatus?.Shipment && !parsed.CurrentStatus?.Shipment)) {
+    return { found: false, httpStatus: res.status, endpoint: url, apiVersion: STATUS_API_VERSION, raw: body };
+  }
+
+  const shipment = (parsed.CompleteStatus?.Shipment ?? parsed.CurrentStatus?.Shipment) as {
+    Barcode?: string;
+    ProductCode?: string;
+    ProductDescription?: string;
+    Amount?: { VerzekerdBedrag?: string };
+    ProductOptions?: { CharacteristicCode?: string; OptionCode?: string };
+    Status?: { StatusDescription?: string };
+  };
+
+  return {
+    found: true,
+    httpStatus: res.status,
+    endpoint: url,
+    apiVersion: STATUS_API_VERSION,
+    raw: body,
+    barcode: shipment.Barcode,
+    productCode: shipment.ProductCode,
+    productDescription: shipment.ProductDescription,
+    insuredValueCents: parseEuroAmount(shipment.Amount?.VerzekerdBedrag),
+    productOptionCharacteristicCode: shipment.ProductOptions?.CharacteristicCode,
+    productOptionCode: shipment.ProductOptions?.OptionCode,
+    statusDescription: shipment.Status?.StatusDescription,
+  };
+}

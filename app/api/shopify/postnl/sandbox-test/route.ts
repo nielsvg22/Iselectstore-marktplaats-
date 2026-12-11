@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateExtensionRequest } from "@/lib/auth/extensionRequest";
 import { handleExtensionOptions } from "@/lib/http/extensionCors";
-import { listSandboxTests, runSandboxTest } from "@/lib/postnl/sandboxTest";
+import { listSandboxTests, runSandboxTest, recheckSandboxTestRegistration } from "@/lib/postnl/sandboxTest";
 import { postnlSandboxTestLabelPath } from "@/lib/postnl/labelLink";
 import { getPostnlSettings } from "@/lib/postnl/settingsService";
 
@@ -25,7 +25,7 @@ function checkAccess(request: NextRequest) {
 
 function withLabelPaths(shop: string, test: Awaited<ReturnType<typeof listSandboxTests>>[number]) {
   const secret = process.env.SHOPIFY_CLIENT_SECRET || process.env.SHOPIFY_APP_CLIENT_SECRET;
-  const hasLabel = test.status === "preview";
+  const hasLabel = test.status === "preview" && !test.verificationBlocked;
   return {
     ...test,
     label_path: hasLabel && secret ? postnlSandboxTestLabelPath(shop, test.id, secret, "label") : null,
@@ -50,12 +50,23 @@ export async function POST(request: NextRequest) {
   if (!access.ok) return access.response;
   const { shop, orderId, headers } = access;
 
-  let body: { simulatedValueCents?: unknown; orderName?: unknown } = {};
+  let body: { simulatedValueCents?: unknown; orderName?: unknown; testId?: unknown } = {};
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Ongeldige request body." }, { status: 400, headers });
   }
+
+  if (request.nextUrl.searchParams.get("action") === "verify") {
+    const testId = Number(body.testId);
+    if (!Number.isSafeInteger(testId)) {
+      return NextResponse.json({ error: "Ongeldig testId." }, { status: 400, headers });
+    }
+    const test = await recheckSandboxTestRegistration(testId);
+    if (!test) return NextResponse.json({ error: "Sandboxtest niet gevonden." }, { status: 404, headers });
+    return NextResponse.json({ test: withLabelPaths(shop, test) }, { headers });
+  }
+
   const simulatedValueCents = Number(body.simulatedValueCents);
   if (!Number.isSafeInteger(simulatedValueCents) || simulatedValueCents <= 0 || simulatedValueCents > 10_000_00) {
     return NextResponse.json({ error: "Vul een geldige gesimuleerde productwaarde in (max €10.000)." }, { status: 400, headers });
