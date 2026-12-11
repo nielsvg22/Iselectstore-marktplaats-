@@ -1,0 +1,11 @@
+api_version = "2026-07"
+
+[[extensions]]
+name = "iSelectStore factuur bekijken"
+handle = "iselect-order-invoice-action"
+uid = "40fc65a0-2276-3398-206e-2b49cef59adefe783d59"
+type = "ui_extension"
+
+[[extensions.targeting]]
+module = "./src/InvoiceAction.jsx"
+target = "admin.order-details.action.render"
