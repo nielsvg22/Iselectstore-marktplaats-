@@ -26,6 +26,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <>
       <Script src="https://cdn.shopify.com/shopifycloud/app-bridge.js" strategy="afterInteractive" />
+      {/* Shopify's own native-looking widgets (s-page/s-section/s-chip/s-badge/s-button/…) — the current, maintained replacement for the now-deprecated @shopify/polaris React package. Used by the Badges screen. */}
+      <Script src="https://cdn.shopify.com/shopifycloud/polaris-1.js" strategy="afterInteractive" />
       <UiNavMenu>
         <a href="/admin" rel="home">Marktplaats</a>
         <a href="/admin/inventory">Voorraadmeldingen</a>

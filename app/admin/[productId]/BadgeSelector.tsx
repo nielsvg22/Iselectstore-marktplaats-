@@ -2,6 +2,17 @@
 
 import { useEffect, useState } from "react";
 
+// Shopify's Polaris web components (loaded via polaris-1.js in
+// app/admin/layout.tsx) — cast the same way app/admin/layout.tsx already
+// casts <ui-nav-menu>, since they aren't part of React's JSX.IntrinsicElements.
+type AnyProps = Record<string, unknown>;
+const SSection = "s-section" as unknown as React.FC<AnyProps>;
+const SStack = "s-stack" as unknown as React.FC<AnyProps>;
+const SChip = "s-chip" as unknown as React.FC<AnyProps>;
+const SClickableChip = "s-clickable-chip" as unknown as React.FC<AnyProps>;
+const SBanner = "s-banner" as unknown as React.FC<AnyProps>;
+const SLink = "s-link" as unknown as React.FC<AnyProps>;
+
 interface Preset {
   id: number;
   label: string;
@@ -43,39 +54,27 @@ export function BadgeSelector({ productId, presets, password }: { productId: str
   if (current === null) return null;
 
   return (
-    <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16, marginTop: 16 }}>
-      <div style={{ fontWeight: 600, marginBottom: 8 }}>Badge</div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
-        <button
-          onClick={() => assign("")}
-          disabled={saving}
-          style={{
-            padding: "3px 10px", borderRadius: 999, fontSize: 13, fontWeight: 500, border: "none",
-            cursor: saving ? "default" : "pointer",
-            background: current === "" ? "#AEE9D1" : "#E4E5E7",
-            color: current === "" ? "#004B32" : "#202223",
-          }}
-        >
-          Geen badge
-        </button>
-        {presets.map((preset) => (
-          <button
-            key={preset.id}
-            onClick={() => assign(preset.label)}
-            disabled={saving}
-            style={{
-              padding: "3px 10px", borderRadius: 999, fontSize: 13, fontWeight: 500, border: "none",
-              cursor: saving ? "default" : "pointer",
-              background: current === preset.label ? "#AEE9D1" : "#E4E5E7",
-              color: current === preset.label ? "#004B32" : "#202223",
-            }}
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
-      {error && <div style={{ color: "#dc2626", fontSize: 13 }}>{error}</div>}
-      <a href="/admin/badges" style={{ fontSize: 12.5, color: "#6b7280" }}>Badges beheren →</a>
-    </div>
+    <SSection heading="Badge">
+      <SStack direction="inline" gap="tight">
+        {current === "" ? (
+          <SChip>Geen badge</SChip>
+        ) : (
+          <SClickableChip onClick={() => assign("")} disabled={saving}>
+            Geen badge
+          </SClickableChip>
+        )}
+        {presets.map((preset) =>
+          current === preset.label ? (
+            <SChip key={preset.id}>{preset.label}</SChip>
+          ) : (
+            <SClickableChip key={preset.id} onClick={() => assign(preset.label)} disabled={saving}>
+              {preset.label}
+            </SClickableChip>
+          )
+        )}
+      </SStack>
+      {error && <SBanner tone="critical">{error}</SBanner>}
+      <SLink href="/admin/badges">Badges beheren →</SLink>
+    </SSection>
   );
 }
