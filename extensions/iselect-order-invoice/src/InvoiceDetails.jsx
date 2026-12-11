@@ -52,6 +52,12 @@ export function InvoiceDetails() {
 
   return (
     <s-stack direction="block" gap="base">
+      <s-stack direction="inline" gap="base">
+        {invoice?.pdf_path && <s-button href={BACKEND_URL + invoice.pdf_path} target="_blank">Print factuur</s-button>}
+        {(invoice?.status === "sent" || invoice?.status === "review") &&
+          <s-button disabled={busy} onClick={resend}>Opnieuw verzenden</s-button>}
+        <s-button variant="secondary" disabled={busy} onClick={reload}>Vernieuwen</s-button>
+      </s-stack>
       {busy && <s-text>Factuurgegevens ophalen…</s-text>}
       {invoice && <s-text>Factuur {invoice.invoice_number}</s-text>}
       {invoice?.status === "sent" && <s-text>Factuur per e-mail verstuurd.</s-text>}
@@ -60,12 +66,6 @@ export function InvoiceDetails() {
       {invoice?.status === "review" && <s-text>Controleer de factuurmail voordat je die opnieuw verstuurt.</s-text>}
       {!invoice && !busy && !message && <s-text>Er is nog geen factuur beschikbaar.</s-text>}
       {message && <s-text>{message}</s-text>}
-      <s-stack direction="inline" gap="base">
-        {invoice?.pdf_path && <s-button href={BACKEND_URL + invoice.pdf_path} target="_blank">Print factuur</s-button>}
-        {(invoice?.status === "sent" || invoice?.status === "review") &&
-          <s-button disabled={busy} onClick={resend}>Opnieuw verzenden</s-button>}
-        <s-button variant="secondary" disabled={busy} onClick={reload}>Vernieuwen</s-button>
-      </s-stack>
       {invoice?.preview_path && (
         <s-image
           src={BACKEND_URL + invoice.preview_path}
