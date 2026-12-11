@@ -340,9 +340,6 @@ export function PostnlDetails() {
                 <s-text>Ontvangstcode:</s-text>
                 <StatusBadge status={shipment.deliveryCodeStatus} />
               </s-stack>
-              {shipment.deliveryCodeStatus === "requested" && (
-                <s-paragraph tone="subdued">PostNL's response bevestigt niet expliciet dat de ontvangstcode is toegepast — een geslaagd label is daar geen bewijs van. Dit vereist bevestiging door PostNL zelf.</s-paragraph>
-              )}
               {shipment.barcode && <s-text>PostNL-barcode: {shipment.barcode}</s-text>}
               <s-text>API-responsestatus: HTTP {shipment.httpStatus ?? "—"}</s-text>
               <s-text>Labelformaat: {data.labelFormat}</s-text>
@@ -361,14 +358,6 @@ export function PostnlDetails() {
                 <s-text>2. Geregistreerd bij PostNL (onafhankelijk gecontroleerd):</s-text>
                 <RegistrationBadge status={shipment.registrationStatus} />
               </s-stack>
-              <s-stack direction="inline" gap="tight" alignItems="center">
-                <s-text>3. Daadwerkelijk afgeleverd met ontvangstcode:</s-text>
-                <s-badge tone="neutral">Nog niet vast te stellen</s-badge>
-              </s-stack>
-              <s-paragraph tone="subdued">
-                Stap 3 kan dit systeem niet automatisch vaststellen — dat vereist een echte, afgeleverde zending en
-                bevestiging door PostNL zelf (zie POSTNL_INTEGRATION.md).
-              </s-paragraph>
               {shipment.verificationBlocked && (
                 <s-banner tone="critical" heading="Label geblokkeerd voor verzending">
                   <s-paragraph>
