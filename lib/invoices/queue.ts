@@ -9,6 +9,7 @@ interface Delivery {
   invoice_number: string;
   email: string;
   pdf_data: Buffer;
+  delivery_revision: number;
 }
 
 export async function sendNextInvoice(): Promise<boolean> {
@@ -31,7 +32,7 @@ export async function sendNextInvoice(): Promise<boolean> {
         AND lower(btrim(email)) = $1
       ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    RETURNING shop_domain, order_id, invoice_number, email, pdf_data`, [INVOICE_TEST_RECIPIENT, provider.name === "smtp"]);
+    RETURNING shop_domain, order_id, invoice_number, email, pdf_data, delivery_revision`, [INVOICE_TEST_RECIPIENT, provider.name === "smtp"]);
   if (!invoice || !isInvoiceTestRecipient(invoice.email)) return false;
 
   const result = await provider.send({
@@ -40,11 +41,11 @@ export async function sendNextInvoice(): Promise<boolean> {
     html: "<p>Bedankt voor je bestelling bij iSelectStore. Je factuur zit als pdf in de bijlage.</p>",
     text: "Bedankt voor je bestelling bij iSelectStore. Je factuur zit als pdf in de bijlage.",
     attachments: [{ filename: `${invoice.invoice_number}.pdf`, content: invoice.pdf_data }],
-    idempotencyKey: `invoice/${invoice.shop_domain}/${invoice.order_id}`,
+    idempotencyKey: `invoice/${invoice.shop_domain}/${invoice.order_id}` + (invoice.delivery_revision ? `/${invoice.delivery_revision}` : ""),
   });
   if (!result.ok) throw new Error("De factuurmail is nog niet door de mailprovider geaccepteerd.");
 
-  await query(`UPDATE order_invoices SET sent_at = COALESCE(sent_at, now()), status = 'sent'
-    WHERE shop_domain = $1 AND order_id = $2`, [invoice.shop_domain, invoice.order_id]);
+  await query(`UPDATE order_invoices SET sent_at = now(), status = 'sent'
+    WHERE shop_domain = $1 AND order_id = $2 AND delivery_revision = $3`, [invoice.shop_domain, invoice.order_id, invoice.delivery_revision]);
   return true;
 }

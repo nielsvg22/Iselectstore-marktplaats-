@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { callBackend, getIdToken } from "../../shared/api.js";
+import { BACKEND_URL, callBackend, getIdToken } from "../../shared/api.js";
 
 export function InvoiceDetails() {
   const orderId = globalThis.shopify?.data?.selected?.[0]?.id;
@@ -7,12 +7,12 @@ export function InvoiceDetails() {
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
 
-  async function request(method) {
+  async function request(method, action) {
     if (!orderId) return { ok: false, error: "Shopify heeft geen bestelling meegegeven. Open deze actie opnieuw vanuit de bestelling." };
     try {
       const token = await getIdToken();
       if (!token) return { ok: false, error: "Shopify kon de sessie niet bevestigen. Probeer opnieuw." };
-      return await callBackend(`/api/shopify/invoice?id=${encodeURIComponent(orderId)}`, { method, token, timeoutMs: 10000 });
+      return await callBackend(`/api/shopify/invoice?id=${encodeURIComponent(orderId)}${action ? "&action=" + action : ""}`, { method, token, timeoutMs: 10000 });
     } catch {
       return { ok: false, error: "De factuurstatus kon niet worden opgehaald. Probeer opnieuw." };
     }
@@ -27,12 +27,13 @@ export function InvoiceDetails() {
     else setMessage(response.error);
   }
 
-  async function print() {
+  async function resend() {
     setBusy(true);
     setMessage("");
-    const response = await request("POST");
+    const response = await request("POST", "resend");
     setBusy(false);
-    setMessage(response.ok ? "Factuur staat in de wachtrij van de iSelectStore-printer." : response.error);
+    if (response.ok) setInvoice(current => current && { ...current, status: "pending" });
+    setMessage(response.ok ? "De factuur is ingepland om opnieuw te versturen." : response.error);
   }
 
   useEffect(() => { void reload(); }, [orderId]);
@@ -48,7 +49,9 @@ export function InvoiceDetails() {
       {!invoice && !busy && !message && <s-text>Er is nog geen factuur beschikbaar.</s-text>}
       {message && <s-text>{message}</s-text>}
       <s-stack direction="inline" gap="base">
-        {invoice && <s-button disabled={busy} onClick={print}>Print factuur</s-button>}
+        {invoice?.pdf_path && <s-button href={BACKEND_URL + invoice.pdf_path} target="_blank">Print factuur</s-button>}
+        {(invoice?.status === "sent" || invoice?.status === "review") &&
+          <s-button disabled={busy} onClick={resend}>Opnieuw verzenden</s-button>}
         <s-button variant="secondary" disabled={busy} onClick={reload}>Vernieuwen</s-button>
       </s-stack>
     </s-stack>

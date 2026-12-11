@@ -14,3 +14,5 @@ CREATE TABLE IF NOT EXISTS order_invoices (
 );
 CREATE INDEX IF NOT EXISTS order_invoices_pending_idx
   ON order_invoices (next_attempt_at) WHERE status = 'pending';
+
+ALTER TABLE order_invoices ADD COLUMN IF NOT EXISTS delivery_revision integer NOT NULL DEFAULT 0;

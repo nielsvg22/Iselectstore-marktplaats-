@@ -1,6 +1,6 @@
 # iSelectStore-factuur in Shopify Admin
 
-De orderpagina in Shopify toont het factuurnummer en de mailstatus. **Print factuur** zet de opgeslagen pdf in de bestaande iSelectStore-printwachtrij. Dezelfde pdf gaat als bijlage in een aparte mail. De Shopify-bestelbevestiging wordt onafhankelijk verzonden.
+De orderpagina in Shopify toont het factuurnummer en de mailstatus. **Print factuur** opent de opgeslagen pdf in een nieuw tabblad. **Opnieuw verzenden** zet dezelfde pdf opnieuw klaar voor het testadres. Dezelfde pdf gaat als bijlage in een aparte mail. De Shopify-bestelbevestiging wordt onafhankelijk verzonden.
 
 ## Proefomgeving
 

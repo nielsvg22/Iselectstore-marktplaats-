@@ -21,6 +21,8 @@ interface PaidOrder {
   financial_status: string;
   order_number: number;
   name: string;
+  created_at?: string;
+  payment_gateway_names?: string[];
   email?: string;
   contact_email?: string;
   currency: string;
@@ -97,8 +99,11 @@ export async function POST(request: NextRequest) {
   );
   if (existing) return NextResponse.json({ ok: true });
 
+  const orderedAt = order.created_at ? new Date(order.created_at) : undefined;
   const pdf = await buildMarginInvoice({
     number, orderName: order.name, issuedAt: new Date(), currency: order.currency,
+    orderedAt: orderedAt && Number.isFinite(orderedAt.getTime()) ? orderedAt : undefined,
+    paymentMethod: order.payment_gateway_names?.join(", "),
     seller: seller as string[],
     buyer: [address.name, address.company, address.address1, address.address2,
       `${address.zip} ${address.city}`, address.country].filter((line): line is string => Boolean(line)),

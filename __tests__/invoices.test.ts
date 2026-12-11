@@ -1,5 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it, vi } from "vitest";
+import { invoicePdfPath, isValidInvoicePdfLink } from "@/lib/invoices/pdfLink";
 import { buildMarginInvoice } from "@/lib/invoices/pdf";
 import { INVOICE_TEST_RECIPIENT } from "@/lib/invoices/testRecipient";
 import { sendNextInvoice } from "@/lib/invoices/queue";
@@ -9,6 +10,25 @@ import { ResendEmailProvider } from "@/services/notifications/providers/resendPr
 vi.mock("@/lib/db", () => ({ query: vi.fn() }));
 
 describe("Shopify invoices", () => {
+  it("limits the PDF link to the signed order, shop and expiry", () => {
+    const shop = "example.myshopify.com";
+    const order = "gid://shopify/Order/123";
+    const original = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(original);
+    try {
+      const url = new URL(invoicePdfPath(shop, order, "secret"), "https://example.test");
+      const expiry = url.searchParams.get("expiry")!;
+      const signature = url.searchParams.get("signature")!;
+      expect(isValidInvoicePdfLink(shop, order, expiry, signature, "secret")).toBe(true);
+      expect(isValidInvoicePdfLink(shop, "gid://shopify/Order/124", expiry, signature, "secret")).toBe(false);
+      expect(isValidInvoicePdfLink("another.myshopify.com", order, expiry, signature, "secret")).toBe(false);
+      clock.mockReturnValue(original + 601_000);
+      expect(isValidInvoicePdfLink(shop, order, expiry, signature, "secret")).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("generates a printable multipage invoice with long line-item lists", async () => {
     const bytes = await buildMarginInvoice({
       number: "IS-1234", orderName: "#1234", issuedAt: new Date("2026-12-11"), currency: "EUR",
