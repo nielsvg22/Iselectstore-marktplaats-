@@ -50,9 +50,10 @@ export function BadgeSelector({ productId, presets, password }: { productId: str
           onClick={() => assign("")}
           disabled={saving}
           style={{
-            padding: "6px 12px", borderRadius: 999, fontSize: 13, cursor: saving ? "default" : "pointer",
-            border: current === "" ? "2px solid #1f3049" : "1px solid #d1d5db",
-            background: current === "" ? "#eef2f6" : "#fff",
+            padding: "3px 10px", borderRadius: 999, fontSize: 13, fontWeight: 500, border: "none",
+            cursor: saving ? "default" : "pointer",
+            background: current === "" ? "#AEE9D1" : "#E4E5E7",
+            color: current === "" ? "#004B32" : "#202223",
           }}
         >
           Geen badge
@@ -63,9 +64,10 @@ export function BadgeSelector({ productId, presets, password }: { productId: str
             onClick={() => assign(preset.label)}
             disabled={saving}
             style={{
-              padding: "6px 12px", borderRadius: 999, fontSize: 13, cursor: saving ? "default" : "pointer",
-              border: current === preset.label ? "2px solid #1f3049" : "1px solid #d1d5db",
-              background: current === preset.label ? "#eef2f6" : "#fff",
+              padding: "3px 10px", borderRadius: 999, fontSize: 13, fontWeight: 500, border: "none",
+              cursor: saving ? "default" : "pointer",
+              background: current === preset.label ? "#AEE9D1" : "#E4E5E7",
+              color: current === preset.label ? "#004B32" : "#202223",
             }}
           >
             {preset.label}

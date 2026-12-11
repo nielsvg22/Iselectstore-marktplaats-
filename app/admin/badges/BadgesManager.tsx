@@ -77,19 +77,33 @@ export function BadgesManager({ initial, password }: { initial: Preset[]; passwo
 
       {error && <div style={{ background: "#fef2f2", color: "#dc2626", padding: 10, borderRadius: 8, fontSize: 13.5 }}>{error}</div>}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {presets.length === 0 && <p style={{ color: "#6b7280", fontSize: 14 }}>Nog geen badges aangemaakt.</p>}
         {presets.map((preset) => (
-          <div key={preset.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", border: "1px solid #e5e7eb", borderRadius: 8, padding: "8px 12px" }}>
-            <span>{preset.label}</span>
+          <span
+            key={preset.id}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 6,
+              background: "#E4E5E7", color: "#202223",
+              borderRadius: 999, padding: "3px 6px 3px 12px",
+              fontSize: 13, fontWeight: 500, lineHeight: "20px",
+            }}
+          >
+            {preset.label}
             <button
               onClick={() => removePreset(preset.id)}
               disabled={busy}
-              style={{ background: "none", border: "none", color: "#dc2626", cursor: busy ? "default" : "pointer", fontSize: 13 }}
+              aria-label={`${preset.label} verwijderen`}
+              title="Verwijderen"
+              style={{
+                background: "#C9CCCF", border: "none", color: "#202223",
+                width: 18, height: 18, borderRadius: "50%", lineHeight: "18px",
+                fontSize: 12, cursor: busy ? "default" : "pointer", padding: 0,
+              }}
             >
-              Verwijderen
+              ×
             </button>
-          </div>
+          </span>
         ))}
       </div>
     </div>
