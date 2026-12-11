@@ -89,7 +89,8 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
     return { created: false, reason: "manual-review" };
   }
 
-  const number = `TEST-IS-${order.orderNumber}`;
+  const issuedAt = new Date();
+  const number = `${issuedAt.getFullYear()}-${order.orderNumber}`;
   const orderId = order.adminGraphqlApiId;
   const [existing] = await query<{ status: string }>(
     "SELECT status FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]
@@ -106,7 +107,7 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
   }));
   const orderedAt = order.createdAt ? new Date(order.createdAt) : undefined;
   const pdf = await buildMarginInvoice({
-    number, orderName: order.name, issuedAt: new Date(), currency: order.currency,
+    number, orderName: order.name, issuedAt, currency: order.currency,
     orderedAt: orderedAt && Number.isFinite(orderedAt.getTime()) ? orderedAt : undefined,
     paymentMethod: order.paymentGatewayNames?.join(", "),
     seller: seller as string[],
