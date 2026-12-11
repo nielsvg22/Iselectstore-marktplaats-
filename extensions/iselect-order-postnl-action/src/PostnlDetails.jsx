@@ -64,12 +64,12 @@ export function PostnlDetails() {
   const [openTestId, setOpenTestId] = useState(null);
   const [openTestTechnicalId, setOpenTestTechnicalId] = useState(null);
 
-  async function request(path, method) {
+  async function request(path, method, timeoutMs = 20000) {
     if (!orderId) return { ok: false, error: "Shopify heeft geen bestelling meegegeven. Open deze actie opnieuw vanuit de bestelling." };
     try {
       const token = await getIdToken();
       if (!token) return { ok: false, error: "Shopify kon de sessie niet bevestigen. Probeer opnieuw." };
-      return await callBackend(path, { method, token, timeoutMs: 20000 });
+      return await callBackend(path, { method, token, timeoutMs });
     } catch {
       return { ok: false, error: "De PostNL-status kon niet worden opgehaald. Probeer opnieuw." };
     }
@@ -112,7 +112,11 @@ export function PostnlDetails() {
   async function submit() {
     setBusy(true);
     setMessage("");
-    const response = await request(`/api/shopify/postnl?id=${encodeURIComponent(orderId)}`, "POST");
+    // Longer than the default 20s: a confirmed submission now retries its
+    // own PostNL registration check for up to ~15s server-side (production
+    // has a short indexing delay the sandbox doesn't), so the request
+    // itself can legitimately take longer than a normal status fetch.
+    const response = await request(`/api/shopify/postnl?id=${encodeURIComponent(orderId)}`, "POST", 35000);
     setBusy(false);
     if (response.ok) {
       setData(current => ({ ...current, shipment: response.data?.shipment ?? null }));
@@ -358,17 +362,35 @@ export function PostnlDetails() {
                 <s-text>2. Geregistreerd bij PostNL (onafhankelijk gecontroleerd):</s-text>
                 <RegistrationBadge status={shipment.registrationStatus} />
               </s-stack>
-              {shipment.verificationBlocked && (
-                <s-banner tone="critical" heading="Label geblokkeerd voor verzending">
-                  <s-paragraph>
-                    PostNL's eigen Shipping Status API bevestigt het verzekerde bedrag en/of de ontvangstcode-optie
-                    niet (of niet correct) voor deze zending. Het verzendlabel wordt daarom niet vrijgegeven totdat
-                    dit is opgelost.
-                  </s-paragraph>
-                  {(shipment.registrationDetails?.mismatches ?? []).map((m, i) => <s-paragraph key={i}>{m}</s-paragraph>)}
-                  {shipment.registrationDetails?.error && <s-paragraph>{shipment.registrationDetails.error}</s-paragraph>}
-                </s-banner>
-              )}
+              {shipment.verificationBlocked && (() => {
+                // PostNL's PRODUCTION system has a short indexing delay after
+                // a confirmed submission — "not found" within the first few
+                // minutes is normal and temporary, not a real problem, so it
+                // gets a calmer banner instead of a red alarm. A genuine
+                // mismatch (wrong amount/option actually registered) always
+                // stays critical, regardless of timing.
+                const ageMs = shipment.createdAt ? Date.now() - new Date(shipment.createdAt).getTime() : Infinity;
+                const likelyJustPropagation = shipment.registrationStatus === "not_found" && ageMs < 5 * 60 * 1000;
+                return (
+                  <s-banner tone={likelyJustPropagation ? "info" : "critical"} heading={likelyJustPropagation ? "Nog niet gevonden bij PostNL" : "Label geblokkeerd voor verzending"}>
+                    {likelyJustPropagation ? (
+                      <s-paragraph>
+                        PostNL registreert een zojuist bevestigde zending niet altijd meteen — dit duurt soms een paar
+                        minuten. Klik over een moment op "Status controleren" om het opnieuw te checken. Het
+                        verzendlabel blijft tot die bevestiging voor de zekerheid nog even vastgehouden.
+                      </s-paragraph>
+                    ) : (
+                      <s-paragraph>
+                        PostNL's eigen Shipping Status API bevestigt het verzekerde bedrag en/of de ontvangstcode-optie
+                        niet (of niet correct) voor deze zending. Het verzendlabel wordt daarom niet vrijgegeven totdat
+                        dit is opgelost.
+                      </s-paragraph>
+                    )}
+                    {(shipment.registrationDetails?.mismatches ?? []).map((m, i) => <s-paragraph key={i}>{m}</s-paragraph>)}
+                    {shipment.registrationDetails?.error && <s-paragraph>{shipment.registrationDetails.error}</s-paragraph>}
+                  </s-banner>
+                );
+              })()}
               {shipment.registrationCheckedAt && (
                 <s-paragraph tone="subdued">Laatst gecontroleerd: {new Date(shipment.registrationCheckedAt).toLocaleString("nl-NL")}</s-paragraph>
               )}

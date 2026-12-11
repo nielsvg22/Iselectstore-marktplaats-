@@ -46,6 +46,7 @@ export interface ShipmentStatus {
   registrationDetails: unknown;
   verificationBlocked: boolean;
   productCode: string | null;
+  createdAt: string;
 }
 
 interface ShipmentRow {
@@ -75,13 +76,14 @@ interface ShipmentRow {
   registration_details: unknown;
   verification_blocked: boolean;
   product_code: string | null;
+  created_at: string;
 }
 
 const SELECT_COLUMNS = `status, barcode, insured_value_cents, product_value_cents, delivery_code_requested,
   delivery_code_status, insurance_status, block_reason, error_message, tracking_number, tracking_url,
   test_mode, order_name, updated_at, http_status, api_version, endpoint_used, warnings, postnl_errors,
   sanitized_request, sanitized_response, registration_status, registration_checked_at, registration_details,
-  verification_blocked, product_code`;
+  verification_blocked, product_code, created_at`;
 
 function toStatus(row: ShipmentRow): ShipmentStatus {
   return {
@@ -110,6 +112,7 @@ function toStatus(row: ShipmentRow): ShipmentStatus {
     registrationDetails: row.registration_details,
     verificationBlocked: row.verification_blocked,
     productCode: row.product_code,
+    createdAt: row.created_at,
   };
 }
 
@@ -433,7 +436,7 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
     // when the first check found nothing at all — never for an actual
     // mismatch, which is a real problem worth surfacing immediately.
     if (confirm && registration.status === "not_found") {
-      for (const delayMs of [3000, 5000]) {
+      for (const delayMs of [3000, 5000, 7000]) {
         await new Promise(resolve => setTimeout(resolve, delayMs));
         registration = await runVerification();
         if (registration.status !== "not_found") break;
