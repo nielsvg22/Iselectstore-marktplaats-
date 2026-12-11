@@ -1,0 +1,34 @@
+// Separate from lib/printJobs/queue.ts (the Windows-agent print_jobs
+// table) on purpose: that table's claimNextPrintJob() has no source/target
+// filter, so if a mobile test job landed there with status 'pending' the
+// Windows agent could claim and print it on Twan's laptop printer instead
+// of it ever reaching the phone. A dedicated table removes that race
+// entirely — this is a one-device peek, not a multi-claimant queue.
+import { query } from "../db";
+
+export interface MobilePrintJob {
+  id: number;
+  order_number: string;
+  status: string;
+  created_at: string;
+}
+
+export async function createMobilePrintJob(orderNumber: string, pdfBytes: Uint8Array): Promise<number> {
+  const rows = await query<{ id: number }>(
+    `INSERT INTO mobile_print_jobs (order_number, pdf_data) VALUES ($1, $2) RETURNING id`,
+    [orderNumber, Buffer.from(pdfBytes)]
+  );
+  return rows[0].id;
+}
+
+export async function getLatestMobilePrintJob(): Promise<MobilePrintJob | null> {
+  const rows = await query<MobilePrintJob>(
+    `SELECT id, order_number, status, created_at FROM mobile_print_jobs ORDER BY created_at DESC LIMIT 1`
+  );
+  return rows[0] ?? null;
+}
+
+export async function getMobilePrintJobPdf(id: number): Promise<Buffer | null> {
+  const rows = await query<{ pdf_data: Buffer }>(`SELECT pdf_data FROM mobile_print_jobs WHERE id = $1`, [id]);
+  return rows[0]?.pdf_data ?? null;
+}

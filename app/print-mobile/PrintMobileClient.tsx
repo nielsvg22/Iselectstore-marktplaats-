@@ -1,0 +1,239 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+interface Job {
+  id: number;
+  orderNumber: string;
+  createdAt: string;
+  pdfUrl: string;
+}
+
+const PASSWORD_KEY = "printMobilePassword";
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = atob(base64);
+  return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
+}
+
+export function PrintMobileClient() {
+  const [password, setPassword] = useState<string | null>(null);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<"idle" | "enabling" | "enabled" | "error">("idle");
+  const [job, setJob] = useState<Job | null>(null);
+  const [testStatus, setTestStatus] = useState<"idle" | "sending" | "error">("idle");
+  const [testError, setTestError] = useState<string | null>(null);
+  const lastJobId = useRef<number | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    const stored = typeof window !== "undefined" ? window.localStorage.getItem(PASSWORD_KEY) : null;
+    if (stored) setPassword(stored);
+  }, []);
+
+  async function checkPassword() {
+    setPasswordError(null);
+    try {
+      const res = await fetch("/api/print-mobile/pending", { headers: { "x-admin-password": passwordInput } });
+      if (!res.ok) throw new Error("Onjuist wachtwoord.");
+      window.localStorage.setItem(PASSWORD_KEY, passwordInput);
+      setPassword(passwordInput);
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // Polling fallback (works while this tab is open) — the service worker's
+  // push notification is what wakes this up when closed/locked.
+  useEffect(() => {
+    if (!password) return;
+    let cancelled = false;
+    async function poll() {
+      try {
+        const res = await fetch("/api/print-mobile/pending", { headers: { "x-admin-password": password! } });
+        const data = await res.json();
+        if (cancelled) return;
+        if (data.job && data.job.id !== lastJobId.current) {
+          lastJobId.current = data.job.id;
+          setJob(data.job);
+        }
+      } catch {
+        // ignore, retry on next tick
+      }
+    }
+    poll();
+    const interval = setInterval(poll, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [password]);
+
+  // Service worker registration + "label-ready" message (fired when the
+  // user taps the push notification) — re-check immediately instead of
+  // waiting for the next poll tick.
+  useEffect(() => {
+    if (!password || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/print-mobile-sw.js").catch(() => {});
+    function onMessage(event: MessageEvent) {
+      if (event.data?.type === "label-ready") {
+        fetch("/api/print-mobile/pending", { headers: { "x-admin-password": password! } })
+          .then((res) => res.json())
+          .then((data) => {
+            if (data.job) {
+              lastJobId.current = data.job.id;
+              setJob(data.job);
+            }
+          })
+          .catch(() => {});
+      }
+    }
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [password]);
+
+  // Best-effort auto-print whenever a (new) job renders — iOS Safari only
+  // allows the native print sheet from within a user-gesture context, so
+  // this can silently no-op; the manual "Printen" button always works.
+  useEffect(() => {
+    if (!job) return;
+    const timeout = setTimeout(() => {
+      try {
+        iframeRef.current?.contentWindow?.print();
+      } catch {
+        // ignore — fall back to the manual button
+      }
+    }, 800);
+    return () => clearTimeout(timeout);
+  }, [job]);
+
+  async function enablePush() {
+    if (!password) return;
+    setPushStatus("enabling");
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+        throw new Error("Pushmeldingen worden niet ondersteund in deze browser.");
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") throw new Error("Toestemming voor meldingen is niet gegeven.");
+
+      const registration = await navigator.serviceWorker.register("/print-mobile-sw.js");
+      await navigator.serviceWorker.ready;
+
+      const keyRes = await fetch("/api/print-mobile/subscribe");
+      const { publicKey } = await keyRes.json();
+      if (!publicKey) throw new Error("VAPID-sleutel ontbreekt server-side.");
+
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+
+      await fetch("/api/print-mobile/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-password": password },
+        body: JSON.stringify(subscription.toJSON()),
+      });
+
+      setPushStatus("enabled");
+    } catch (err) {
+      setPushStatus("error");
+      console.error(err);
+    }
+  }
+
+  async function sendTest() {
+    if (!password) return;
+    setTestStatus("sending");
+    setTestError(null);
+    try {
+      const res = await fetch("/api/print-mobile/trigger-sandbox-test", {
+        method: "POST",
+        headers: { "x-admin-password": password },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Onbekende fout.");
+      setTestStatus("idle");
+    } catch (err) {
+      setTestStatus("error");
+      setTestError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  if (!password) {
+    return (
+      <main style={{ maxWidth: 420, margin: "60px auto", padding: "0 20px", fontFamily: "sans-serif" }}>
+        <h1 style={{ fontSize: 20 }}>PostNL-print (test)</h1>
+        <p style={{ color: "#6b7280", fontSize: 14 }}>Vul het beheerwachtwoord in.</p>
+        <input
+          type="password"
+          value={passwordInput}
+          onChange={(e) => setPasswordInput(e.target.value)}
+          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #d1d5db", marginBottom: 8 }}
+          onKeyDown={(e) => { if (e.key === "Enter") checkPassword(); }}
+        />
+        <button
+          onClick={checkPassword}
+          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "none", background: "#f9858b", color: "#1f3049", fontWeight: 700 }}
+        >
+          Doorgaan
+        </button>
+        {passwordError && <p style={{ color: "#dc2626", fontSize: 13 }}>{passwordError}</p>}
+      </main>
+    );
+  }
+
+  return (
+    <main style={{ maxWidth: 480, margin: "0 auto", padding: "24px 20px", fontFamily: "sans-serif" }}>
+      <h1 style={{ fontSize: 20 }}>PostNL-print (test)</h1>
+      <p style={{ color: "#6b7280", fontSize: 13.5, marginTop: -8 }}>
+        Voeg deze pagina toe aan je beginscherm (deelknop → Zet op beginscherm) om pushmeldingen te kunnen gebruiken.
+      </p>
+
+      <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16, marginBottom: 16 }}>
+        <div style={{ fontWeight: 600, marginBottom: 8 }}>Meldingen</div>
+        <button
+          onClick={enablePush}
+          disabled={pushStatus === "enabling" || pushStatus === "enabled"}
+          style={{ padding: "10px 16px", borderRadius: 999, border: "none", background: pushStatus === "enabled" ? "#AEE9D1" : "#eef2f6", color: pushStatus === "enabled" ? "#004B32" : "#1f3049", fontWeight: 600 }}
+        >
+          {pushStatus === "enabled" ? "Meldingen aan" : pushStatus === "enabling" ? "Bezig..." : "Meldingen inschakelen"}
+        </button>
+        {pushStatus === "error" && <p style={{ color: "#dc2626", fontSize: 13 }}>Dit lukte niet — check of de pagina als app is toegevoegd aan je beginscherm.</p>}
+      </div>
+
+      <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16, marginBottom: 16 }}>
+        <div style={{ fontWeight: 600, marginBottom: 8 }}>Test</div>
+        <button
+          onClick={sendTest}
+          disabled={testStatus === "sending"}
+          style={{ padding: "10px 16px", borderRadius: 999, border: "none", background: "#1f3049", color: "#fff", fontWeight: 600 }}
+        >
+          {testStatus === "sending" ? "Bezig..." : "Stuur PostNL-sandboxlabel"}
+        </button>
+        {testStatus === "error" && <p style={{ color: "#dc2626", fontSize: 13 }}>{testError}</p>}
+      </div>
+
+      {job && (
+        <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16 }}>
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>Label: {job.orderNumber}</div>
+          <iframe
+            ref={iframeRef}
+            src={`${job.pdfUrl}?password=${encodeURIComponent(password)}`}
+            style={{ width: "100%", height: 400, border: "1px solid #e5e7eb", borderRadius: 8 }}
+            title="PostNL-label"
+          />
+          <button
+            onClick={() => iframeRef.current?.contentWindow?.print()}
+            style={{ marginTop: 12, width: "100%", padding: "12px 16px", borderRadius: 10, border: "none", background: "#f9858b", color: "#1f3049", fontWeight: 700 }}
+          >
+            Printen
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}
