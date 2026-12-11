@@ -684,6 +684,30 @@ async function shopifyGraphQL<T = any>(query: string, variables?: Record<string,
   return json.data as T;
 }
 
+/** Reads the storefront warranty field for the products on a paid order. */
+export async function getProductWarrantyMonths(productIds: string[]): Promise<Map<string, number>> {
+  const values = new Map<string, number>();
+  for (let start = 0; start < productIds.length; start += 250) {
+    const { nodes } = await shopifyGraphQL<{
+      nodes: ({ legacyResourceId: string; warranty: { value: string } | null } | null)[];
+    }>(`query InvoiceProductWarranties($ids: [ID!]!) {
+      nodes(ids: $ids) {
+        ... on Product {
+          legacyResourceId
+          warranty: metafield(namespace: "custom", key: "warranty_months") { value }
+        }
+      }
+    }`, { ids: productIds.slice(start, start + 250).map(id => `gid://shopify/Product/${id}`) });
+    for (const product of nodes) {
+      const value = product?.warranty?.value.trim();
+      if (product && value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))) {
+        values.set(product.legacyResourceId, Number(value));
+      }
+    }
+  }
+  return values;
+}
+
 export async function getProductIdsWithStock(productIds: string[]): Promise<string[]> {
   const { nodes } = await shopifyGraphQL<{
     nodes: ({ legacyResourceId: string; totalInventory: number | null } | null)[];

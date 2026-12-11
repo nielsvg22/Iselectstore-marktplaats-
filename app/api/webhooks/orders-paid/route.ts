@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { isInvoiceTestRecipient } from "@/lib/invoices/testRecipient";
+import { getProductWarrantyMonths } from "@/lib/shopify/client";
 import { buildMarginInvoice } from "@/lib/invoices/pdf";
 import { verifyShopifyWebhookHmac } from "@/lib/soldImage/webhookAuth";
 
@@ -30,7 +31,7 @@ interface PaidOrder {
   total_tax: string;
   billing_address?: Address;
   shipping_lines: { discounted_price?: string; price: string }[];
-  line_items: { title: string; variant_title?: string; quantity: number; price: string; gift_card?: boolean }[];
+  line_items: { product_id?: number | string | null; title: string; variant_title?: string; quantity: number; price: string; gift_card?: boolean }[];
 }
 
 export async function POST(request: NextRequest) {
@@ -80,13 +81,8 @@ export async function POST(request: NextRequest) {
   }
 
   const cents = (value: string) => Math.round(Number(value) * 100);
-  const items = order.line_items.map(item => ({
-    title: [item.title, item.variant_title].filter(Boolean).join(" · "),
-    quantity: item.quantity,
-    total: (cents(item.price) * item.quantity / 100).toFixed(2),
-  }));
   const shipping = order.shipping_lines.reduce((sum, line) => sum + cents(line.discounted_price ?? line.price), 0);
-  const subtotal = items.reduce((sum, item) => sum + cents(item.total), 0);
+  const subtotal = order.line_items.reduce((sum, item) => sum + cents(item.price) * item.quantity, 0);
   const discount = subtotal + shipping - cents(order.total_price);
   if (!Number.isSafeInteger(discount) || discount < 0 || discount > subtotal) {
     return NextResponse.json({ skipped: "De factuurtotalen moeten handmatig worden gecontroleerd." });
@@ -99,6 +95,14 @@ export async function POST(request: NextRequest) {
   );
   if (existing) return NextResponse.json({ ok: true });
 
+  const productIds = [...new Set(order.line_items.map(item => String(item.product_id ?? "")).filter(id => /^\d+$/.test(id)))];
+  const warranties = await getProductWarrantyMonths(productIds);
+  const items = order.line_items.map(item => ({
+    title: [item.title, item.variant_title].filter(Boolean).join(" · "),
+    quantity: item.quantity,
+    total: (cents(item.price) * item.quantity / 100).toFixed(2),
+    warrantyMonths: warranties.get(String(item.product_id ?? "")),
+  }));
   const orderedAt = order.created_at ? new Date(order.created_at) : undefined;
   const pdf = await buildMarginInvoice({
     number, orderName: order.name, issuedAt: new Date(), currency: order.currency,

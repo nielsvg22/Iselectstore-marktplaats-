@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 
 const assets = join(process.cwd(), "lib/invoices/assets");
 let fontsReady = false;
+
+const termsUrl = "https://iselectstore.nl/pages/algemene-voorwaarden";
 
 export const MARGIN_NOTICE =
   "De bijzondere regeling gebruikte goederen is van toepassing, verkoop betreft een marge artikel.";
@@ -18,7 +20,7 @@ export interface InvoiceDetails {
   currency: string;
   seller: string[];
   buyer: string[];
-  items: { title: string; quantity: number; total: string }[];
+  items: { title: string; quantity: number; total: string; warrantyMonths?: number }[];
   discount: string;
   shipping: string;
   total: string;
@@ -104,11 +106,18 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
 
   async function addPage() {
     rule(left, footer);
-    text("iselectstore.nl/policies/terms-of-service", left, footer + 18, 19);
+    const termsLabel = "Algemene voorwaarden · iselectstore.nl/pages/algemene-voorwaarden";
+    text(termsLabel, left, footer + 18, 19);
+    const termsWidth = ctx.measureText(termsLabel).width;
     text(`${pageNumber}`, right, footer + 18, 19, false, "right");
     const page = pdf.addPage([595, 842]);
     const image = await pdf.embedPng(canvas.toBuffer("image/png"));
     page.drawImage(image, { x: 0, y: 0, width: 595, height: 842 });
+    page.node.addAnnot(pdf.context.register(pdf.context.obj({
+      Type: "Annot", Subtype: "Link", Border: [0, 0, 0],
+      Rect: [left / 2, (height - footer - 43) / 2, (left + termsWidth) / 2, (height - footer - 14) / 2],
+      A: { S: PDFName.of("URI"), URI: PDFString.of(termsUrl) },
+    })));
   }
 
   function address(lines: string[], x: number, top: number, span: number) {
@@ -161,6 +170,9 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Uint8
   for (const item of invoice.items) {
     const rows = wrap(item.title, 24, quantityColumn - left - 113);
     subtotal += Math.round(Number(item.total) * 100);
+    if (item.warrantyMonths !== undefined) {
+      rows.push(`Garantie: ${item.warrantyMonths} ${item.warrantyMonths === 1 ? "maand" : "maanden"}`);
+    }
     for (const [index, row] of rows.entries()) {
       if (y + 85 > footer) {
         await addPage();
