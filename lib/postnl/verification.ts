@@ -33,8 +33,7 @@ export interface RegistrationCheckResult {
       productCode?: string;
       productDescription?: string;
       insuredValueCents?: number;
-      characteristicCode?: string;
-      optionCode?: string;
+      productOptions?: { characteristicCode?: string; optionCode?: string }[];
       statusDescription?: string;
     };
     mismatches: string[];
@@ -107,13 +106,21 @@ export async function verifyShipmentRegistration(expectation: RegistrationCheckE
     }
   }
 
+  // A shipment can carry several ProductOptions at once (PostNL's JSON
+  // collapses a single option into one object but renders an array as
+  // soon as there's more than one) — search all of them, not just a
+  // single expected slot, for the delivery-code combination.
   let deliveryCodeOptionMatch: boolean | undefined;
   if (expectation.deliveryCodeRequired) {
-    deliveryCodeOptionMatch =
-      normalizeCode(status.productOptionCharacteristicCode) === normalizeCode(expectation.productOptionCharacteristic) &&
-      normalizeCode(status.productOptionCode) === normalizeCode(expectation.productOptionOption);
+    deliveryCodeOptionMatch = status.productOptions.some(option =>
+      normalizeCode(option.characteristicCode) === normalizeCode(expectation.productOptionCharacteristic) &&
+      normalizeCode(option.optionCode) === normalizeCode(expectation.productOptionOption)
+    );
     if (!deliveryCodeOptionMatch) {
-      mismatches.push(`Ontvangstcode-optie niet gevonden bij PostNL (verwacht Characteristic ${expectation.productOptionCharacteristic}/Option ${expectation.productOptionOption}, PostNL geeft Characteristic ${status.productOptionCharacteristicCode ?? "—"}/Option ${status.productOptionCode ?? "—"}).`);
+      const foundList = status.productOptions.length
+        ? status.productOptions.map(o => `Characteristic ${o.characteristicCode ?? "—"}/Option ${o.optionCode ?? "—"}`).join(", ")
+        : "geen";
+      mismatches.push(`Ontvangstcode-optie niet gevonden bij PostNL (verwacht Characteristic ${expectation.productOptionCharacteristic}/Option ${expectation.productOptionOption}, PostNL geeft: ${foundList}).`);
     }
   }
 
@@ -121,8 +128,7 @@ export async function verifyShipmentRegistration(expectation: RegistrationCheckE
     productCode: status.productCode,
     productDescription: status.productDescription,
     insuredValueCents: status.insuredValueCents,
-    characteristicCode: status.productOptionCharacteristicCode,
-    optionCode: status.productOptionCode,
+    productOptions: status.productOptions,
     statusDescription: status.statusDescription,
   };
 

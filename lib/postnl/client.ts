@@ -178,8 +178,8 @@ export interface PostnlShippingStatus {
   productCode?: string;
   productDescription?: string;
   insuredValueCents?: number;
-  productOptionCharacteristicCode?: string;
-  productOptionCode?: string;
+  /** Every ProductOption PostNL has on file — a shipment can carry more than one. */
+  productOptions: { characteristicCode?: string; optionCode?: string }[];
   statusDescription?: string;
 }
 
@@ -223,7 +223,7 @@ export async function getPostnlShippingStatus(barcode: string, testMode: boolean
   };
   const notFound = parsed.Warnings?.some(w => w.Message === "No shipment found" || w.Code === "2");
   if (notFound || (!parsed.CompleteStatus?.Shipment && !parsed.CurrentStatus?.Shipment)) {
-    return { found: false, httpStatus: res.status, endpoint: url, apiVersion: STATUS_API_VERSION, raw: body };
+    return { found: false, httpStatus: res.status, endpoint: url, apiVersion: STATUS_API_VERSION, raw: body, productOptions: [] };
   }
 
   const shipment = (parsed.CompleteStatus?.Shipment ?? parsed.CurrentStatus?.Shipment) as {
@@ -231,9 +231,17 @@ export async function getPostnlShippingStatus(barcode: string, testMode: boolean
     ProductCode?: string;
     ProductDescription?: string;
     Amount?: { VerzekerdBedrag?: string };
-    ProductOptions?: { CharacteristicCode?: string; OptionCode?: string };
+    // PostNL's JSON (converted from XML) collapses a single ProductOption
+    // into one object, but renders it as an ARRAY as soon as a shipment
+    // carries more than one — confirmed empirically: a shipment with the
+    // delivery-code option alongside others came back as an array and was
+    // missed entirely by code that only checked a single object.
+    ProductOptions?: { CharacteristicCode?: string; OptionCode?: string } | { CharacteristicCode?: string; OptionCode?: string }[];
     Status?: { StatusDescription?: string };
   };
+
+  const productOptions = (Array.isArray(shipment.ProductOptions) ? shipment.ProductOptions : shipment.ProductOptions ? [shipment.ProductOptions] : [])
+    .map(option => ({ characteristicCode: option.CharacteristicCode, optionCode: option.OptionCode }));
 
   return {
     found: true,
@@ -245,8 +253,7 @@ export async function getPostnlShippingStatus(barcode: string, testMode: boolean
     productCode: shipment.ProductCode,
     productDescription: shipment.ProductDescription,
     insuredValueCents: parseEuroAmount(shipment.Amount?.VerzekerdBedrag),
-    productOptionCharacteristicCode: shipment.ProductOptions?.CharacteristicCode,
-    productOptionCode: shipment.ProductOptions?.OptionCode,
+    productOptions,
     statusDescription: shipment.Status?.StatusDescription,
   };
 }
