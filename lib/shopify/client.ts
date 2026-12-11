@@ -708,6 +708,107 @@ export async function getProductWarrantyMonths(productIds: string[]): Promise<Ma
   return values;
 }
 
+/**
+ * Fetches an order straight from Shopify so an invoice can be built on
+ * demand for an order the orders/paid webhook never saw (placed before the
+ * invoice feature existed, or missed). Shaped to match InvoiceSourceOrder
+ * directly so callers can hand the result straight to createInvoiceFromOrder.
+ */
+export async function getOrderForInvoice(orderId: string): Promise<{
+  adminGraphqlApiId: string;
+  financialStatus: string;
+  orderNumber: number;
+  name: string;
+  createdAt?: string;
+  paymentGatewayNames?: string[];
+  email?: string;
+  currency: string;
+  totalPrice: string;
+  totalTax: string;
+  billingAddress?: { name?: string; company?: string; address1?: string; address2?: string; zip?: string; city?: string; country?: string };
+  shippingLines: { discountedPrice?: string; price: string }[];
+  lineItems: { productId?: string | null; title: string; variantTitle?: string; quantity: number; price: string; giftCard?: boolean }[];
+} | null> {
+  const data = await shopifyGraphQL<{
+    order: {
+      name: string;
+      createdAt: string;
+      currencyCode: string;
+      displayFinancialStatus: string;
+      totalPriceSet: { shopMoney: { amount: string } };
+      totalTaxSet: { shopMoney: { amount: string } };
+      email: string | null;
+      paymentGatewayNames: string[];
+      billingAddress: { name: string | null; company: string | null; address1: string | null; address2: string | null; zip: string | null; city: string | null; country: string | null } | null;
+      shippingLines: { nodes: { discountedPriceSet: { shopMoney: { amount: string } }; originalPriceSet: { shopMoney: { amount: string } } }[] };
+      lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number; isGiftCard: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; product: { legacyResourceId: string } | null }[] };
+    } | null;
+  }>(`query InvoiceOrder($id: ID!) {
+    order(id: $id) {
+      name
+      createdAt
+      currencyCode
+      displayFinancialStatus
+      totalPriceSet { shopMoney { amount } }
+      totalTaxSet { shopMoney { amount } }
+      email
+      paymentGatewayNames
+      billingAddress { name company address1 address2 zip city country }
+      shippingLines(first: 10) {
+        nodes { discountedPriceSet { shopMoney { amount } } originalPriceSet { shopMoney { amount } } }
+      }
+      lineItems(first: 100) {
+        nodes {
+          title
+          variantTitle
+          quantity
+          isGiftCard
+          originalUnitPriceSet { shopMoney { amount } }
+          product { legacyResourceId }
+        }
+      }
+    }
+  }`, { id: orderId });
+
+  const order = data.order;
+  if (!order) return null;
+
+  const orderNumberMatch = order.name.match(/\d+/);
+  return {
+    adminGraphqlApiId: orderId,
+    financialStatus: order.displayFinancialStatus.toLowerCase(),
+    orderNumber: orderNumberMatch ? Number(orderNumberMatch[0]) : NaN,
+    name: order.name,
+    createdAt: order.createdAt,
+    paymentGatewayNames: order.paymentGatewayNames,
+    email: order.email ?? undefined,
+    currency: order.currencyCode,
+    totalPrice: order.totalPriceSet.shopMoney.amount,
+    totalTax: order.totalTaxSet.shopMoney.amount,
+    billingAddress: order.billingAddress ? {
+      name: order.billingAddress.name ?? undefined,
+      company: order.billingAddress.company ?? undefined,
+      address1: order.billingAddress.address1 ?? undefined,
+      address2: order.billingAddress.address2 ?? undefined,
+      zip: order.billingAddress.zip ?? undefined,
+      city: order.billingAddress.city ?? undefined,
+      country: order.billingAddress.country ?? undefined,
+    } : undefined,
+    shippingLines: order.shippingLines.nodes.map(line => ({
+      discountedPrice: line.discountedPriceSet.shopMoney.amount,
+      price: line.originalPriceSet.shopMoney.amount,
+    })),
+    lineItems: order.lineItems.nodes.map(item => ({
+      productId: item.product?.legacyResourceId ?? null,
+      title: item.title,
+      variantTitle: item.variantTitle ?? undefined,
+      quantity: item.quantity,
+      price: item.originalUnitPriceSet.shopMoney.amount,
+      giftCard: item.isGiftCard,
+    })),
+  };
+}
+
 export async function getProductIdsWithStock(productIds: string[]): Promise<string[]> {
   const { nodes } = await shopifyGraphQL<{
     nodes: ({ legacyResourceId: string; totalInventory: number | null } | null)[];

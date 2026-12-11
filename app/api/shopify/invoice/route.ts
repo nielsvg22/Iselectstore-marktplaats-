@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { authenticateExtensionRequest } from "@/lib/auth/extensionRequest";
 import { query } from "@/lib/db";
 import { invoicePdfPath } from "@/lib/invoices/pdfLink";
+import { createInvoiceFromOrder } from "@/lib/invoices/fromOrder";
 import { INVOICE_TEST_RECIPIENT } from "@/lib/invoices/testRecipient";
 import { handleExtensionOptions } from "@/lib/http/extensionCors";
+import { getOrderForInvoice } from "@/lib/shopify/client";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = handleExtensionOptions;
@@ -21,13 +23,33 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Ongeldige bestelling." }, { status: 400, headers });
   }
 
-  const [invoice] = await query<{
-    invoice_number: string; status: string; sent_at: string | null;
-  }>(`SELECT invoice_number, status, sent_at
-    FROM order_invoices WHERE shop_domain = $1 AND order_id = $2`, [shop, orderId]);
+  const select = `SELECT invoice_number, status, sent_at FROM order_invoices WHERE shop_domain = $1 AND order_id = $2`;
+  let [invoice] = await query<{ invoice_number: string; status: string; sent_at: string | null }>(select, [shop, orderId]);
+  let reason: string | undefined;
+
+  // No invoice yet — this is normal for an order placed before the invoice
+  // feature existed, or one the orders/paid webhook missed. Build it now
+  // from the order's live Shopify data instead of only ever waiting for a
+  // webhook that already fired.
+  if (!invoice) {
+    try {
+      const order = await getOrderForInvoice(orderId);
+      const result = order ? await createInvoiceFromOrder(shop, order) : { created: false as const, reason: "order-not-found" };
+      if (result.created) {
+        [invoice] = await query<{ invoice_number: string; status: string; sent_at: string | null }>(select, [shop, orderId]);
+      } else {
+        reason = result.reason;
+      }
+    } catch (err) {
+      console.error("[invoice-on-demand]", err instanceof Error ? err.message : err);
+      reason = "generation-failed";
+    }
+  }
+
   const secret = process.env.SHOPIFY_CLIENT_SECRET || process.env.SHOPIFY_APP_CLIENT_SECRET;
   return NextResponse.json({
     invoice: invoice ? { ...invoice, pdf_path: secret ? invoicePdfPath(shop, orderId, secret) : null } : null,
+    reason: invoice ? undefined : reason,
   }, { headers });
 }
 

@@ -7,6 +7,14 @@ export function InvoiceDetails() {
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
 
+  const REASON_TEXT = {
+    "test-recipient": "Deze bestelling staat niet op het testadres, dus er wordt nog geen factuur aangemaakt.",
+    "manual-review": "Deze bestelling moet eerst handmatig worden gecontroleerd (bedragen, adres of een cadeaubon) voordat er een factuur komt.",
+    "seller-config-missing": "De factuurgegevens van de verkoper ontbreken nog in de instellingen.",
+    "order-not-found": "Deze bestelling kon niet bij Shopify worden opgehaald.",
+    "generation-failed": "De factuur kon nu niet worden aangemaakt. Probeer het later opnieuw.",
+  };
+
   async function request(method, action) {
     if (!orderId) return { ok: false, error: "Shopify heeft geen bestelling meegegeven. Open deze actie opnieuw vanuit de bestelling." };
     try {
@@ -23,8 +31,13 @@ export function InvoiceDetails() {
     setMessage("");
     const response = await request("GET");
     setBusy(false);
-    if (response.ok) setInvoice(response.data?.invoice ?? null);
-    else setMessage(response.error);
+    if (response.ok) {
+      setInvoice(response.data?.invoice ?? null);
+      const reason = response.data?.reason;
+      if (!response.data?.invoice && reason) setMessage(REASON_TEXT[reason] || "");
+    } else {
+      setMessage(response.error);
+    }
   }
 
   async function resend() {

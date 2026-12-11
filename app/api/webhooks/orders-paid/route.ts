@@ -1,8 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { query } from "@/lib/db";
-import { isInvoiceTestRecipient } from "@/lib/invoices/testRecipient";
-import { getProductWarrantyMonths } from "@/lib/shopify/client";
-import { buildMarginInvoice } from "@/lib/invoices/pdf";
+import { createInvoiceFromOrder } from "@/lib/invoices/fromOrder";
 import { verifyShopifyWebhookHmac } from "@/lib/soldImage/webhookAuth";
 
 export const dynamic = "force-dynamic";
@@ -62,59 +59,31 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Ongeldige Shopify-order-ID." }, { status: 400 });
   }
 
-  const address = order.billing_address;
-  const email = order.email || order.contact_email;
-  if (!email || !isInvoiceTestRecipient(email)) return NextResponse.json({ skipped: "test-recipient" });
-  if (order.financial_status !== "paid" || order.currency !== "EUR" ||
-      !/^0(?:\.0{1,2})?$/.test(order.total_tax) ||
-      !Number.isSafeInteger(order.order_number) || !order.name ||
-      !address?.name || !address.address1 || !address.zip || !address.city || !address.country ||
-      !order.line_items?.length || order.line_items.some(item => item.gift_card)) {
-    return NextResponse.json({ skipped: "Deze bestelling moet handmatig worden gecontroleerd." });
-  }
-
-  const decimal = /^\d+(?:\.\d{1,2})?$/;
-  if (!decimal.test(order.total_price) || !Array.isArray(order.shipping_lines) ||
-      order.shipping_lines.some(line => !decimal.test(line.discounted_price ?? line.price)) ||
-      order.line_items.some(item => !decimal.test(item.price) || !Number.isSafeInteger(item.quantity) || item.quantity <= 0)) {
-    return NextResponse.json({ skipped: "De bedragen moeten handmatig worden gecontroleerd." });
-  }
-
-  const cents = (value: string) => Math.round(Number(value) * 100);
-  const shipping = order.shipping_lines.reduce((sum, line) => sum + cents(line.discounted_price ?? line.price), 0);
-  const subtotal = order.line_items.reduce((sum, item) => sum + cents(item.price) * item.quantity, 0);
-  const discount = subtotal + shipping - cents(order.total_price);
-  if (!Number.isSafeInteger(discount) || discount < 0 || discount > subtotal) {
-    return NextResponse.json({ skipped: "De factuurtotalen moeten handmatig worden gecontroleerd." });
-  }
-
-  const number = `TEST-IS-${order.order_number}`;
-  const orderId = order.admin_graphql_api_id;
-  const [existing] = await query(
-    "SELECT 1 FROM order_invoices WHERE shop_domain = $1 AND order_id = $2", [shop, orderId]
-  );
-  if (existing) return NextResponse.json({ ok: true });
-
-  const productIds = [...new Set(order.line_items.map(item => String(item.product_id ?? "")).filter(id => /^\d+$/.test(id)))];
-  const warranties = await getProductWarrantyMonths(productIds);
-  const items = order.line_items.map(item => ({
-    title: [item.title, item.variant_title].filter(Boolean).join(" · "),
-    quantity: item.quantity,
-    total: (cents(item.price) * item.quantity / 100).toFixed(2),
-    warrantyMonths: warranties.get(String(item.product_id ?? "")),
-  }));
-  const orderedAt = order.created_at ? new Date(order.created_at) : undefined;
-  const pdf = await buildMarginInvoice({
-    number, orderName: order.name, issuedAt: new Date(), currency: order.currency,
-    orderedAt: orderedAt && Number.isFinite(orderedAt.getTime()) ? orderedAt : undefined,
-    paymentMethod: order.payment_gateway_names?.join(", "),
-    seller: seller as string[],
-    buyer: [address.name, address.company, address.address1, address.address2,
-      `${address.zip} ${address.city}`, address.country].filter((line): line is string => Boolean(line)),
-    items, discount: (discount / 100).toFixed(2), shipping: (shipping / 100).toFixed(2), total: order.total_price,
+  const result = await createInvoiceFromOrder(shop, {
+    adminGraphqlApiId: order.admin_graphql_api_id,
+    financialStatus: order.financial_status,
+    orderNumber: order.order_number,
+    name: order.name,
+    createdAt: order.created_at,
+    paymentGatewayNames: order.payment_gateway_names,
+    email: order.email,
+    contactEmail: order.contact_email,
+    currency: order.currency,
+    totalPrice: order.total_price,
+    totalTax: order.total_tax,
+    billingAddress: order.billing_address,
+    shippingLines: Array.isArray(order.shipping_lines)
+      ? order.shipping_lines.map(line => ({ discountedPrice: line.discounted_price, price: line.price }))
+      : (order.shipping_lines as unknown as { discountedPrice?: string; price: string }[]),
+    lineItems: (order.line_items || []).map(item => ({
+      productId: item.product_id != null ? String(item.product_id) : null,
+      title: item.title,
+      variantTitle: item.variant_title,
+      quantity: item.quantity,
+      price: item.price,
+      giftCard: item.gift_card,
+    })),
   });
-  await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data)
-    VALUES ($1, $2, $3, $4, $5) ON CONFLICT (shop_domain, order_id) DO NOTHING`,
-  [shop, orderId, number, email, Buffer.from(pdf)]);
+  if (!result.created) return NextResponse.json({ skipped: result.reason });
   return NextResponse.json({ ok: true });
 }
