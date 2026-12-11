@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { enqueuePaidPostnlOrder } from "@/lib/postnl/autoQueue";
 import { createInvoiceFromOrder } from "@/lib/invoices/fromOrder";
 import { verifyShopifyWebhookHmac } from "@/lib/soldImage/webhookAuth";
 
@@ -28,7 +29,7 @@ interface PaidOrder {
   total_price: string;
   total_tax: string;
   billing_address?: Address;
-  shipping_lines: { discounted_price?: string; price: string }[];
+  shipping_lines: { title?: string; discounted_price?: string; price: string }[];
   line_items: { product_id?: number | string | null; title: string; variant_title?: string; quantity: number; price: string; gift_card?: boolean }[];
 }
 
@@ -41,15 +42,6 @@ export async function POST(request: NextRequest) {
       !verifyShopifyWebhookHmac(rawBody, request.headers.get("x-shopify-hmac-sha256"), secret)) {
     return NextResponse.json({ error: "Ongeldige Shopify-webhook." }, { status: 401 });
   }
-  if (process.env.INVOICE_MODE !== "margin-only") return NextResponse.json({ enabled: false });
-
-  const seller = [process.env.INVOICE_SELLER_NAME, process.env.INVOICE_SELLER_ADDRESS,
-    process.env.INVOICE_SELLER_POSTAL_CITY, process.env.INVOICE_SELLER_COUNTRY,
-    process.env.INVOICE_SELLER_VAT_ID, process.env.INVOICE_SELLER_KVK];
-  if (!seller.every(value => value?.trim())) {
-    return NextResponse.json({ error: "De factuurgegevens van de verkoper ontbreken." }, { status: 503 });
-  }
-
   let order: PaidOrder;
   try {
     order = JSON.parse(rawBody);
@@ -58,6 +50,26 @@ export async function POST(request: NextRequest) {
   }
   if (!/^gid:\/\/shopify\/Order\/\d+$/.test(order?.admin_graphql_api_id)) {
     return NextResponse.json({ error: "Ongeldige Shopify-order-ID." }, { status: 400 });
+  }
+
+  let postnlQueueFailed = false;
+  if (order.test !== true && order.financial_status === "paid" && Array.isArray(order.shipping_lines)) {
+    await enqueuePaidPostnlOrder(shop, order.admin_graphql_api_id, order.name,
+      order.shipping_lines.map(line => line.title ?? "")).catch(() => {
+        postnlQueueFailed = true;
+        console.error("[postnl-auto] De betaalde bestelling kon niet in de wachtrij worden gezet.");
+      });
+  }
+  const queueError = () => NextResponse.json({ error: "PostNL-wachtrij tijdelijk niet beschikbaar." }, { status: 503 });
+  if (process.env.INVOICE_MODE !== "margin-only") {
+    return postnlQueueFailed ? queueError() : NextResponse.json({ ok: true });
+  }
+
+  const seller = [process.env.INVOICE_SELLER_NAME, process.env.INVOICE_SELLER_ADDRESS,
+    process.env.INVOICE_SELLER_POSTAL_CITY, process.env.INVOICE_SELLER_COUNTRY,
+    process.env.INVOICE_SELLER_VAT_ID, process.env.INVOICE_SELLER_KVK];
+  if (!seller.every(value => value?.trim())) {
+    return NextResponse.json({ error: "De factuurgegevens van de verkoper ontbreken." }, { status: 503 });
   }
 
   const result = await createInvoiceFromOrder(shop, {
@@ -85,6 +97,7 @@ export async function POST(request: NextRequest) {
       giftCard: item.gift_card,
     })),
   }, order.test !== true);
+  if (postnlQueueFailed) return queueError();
   if (!result.created) return NextResponse.json({ skipped: result.reason });
   return NextResponse.json({ ok: true });
 }

@@ -4,6 +4,7 @@ import { decideInsurance } from "./insurance";
 import { requestPostnlLabel, PostnlApiError, PostnlShipmentRequest } from "./client";
 import { getOrderForShipment, createFulfillment } from "../shopify/client";
 import { rasterizeLabelPreview } from "./labelPreview";
+import { automaticPostnlBlockReason, automaticPostnlRates } from "./autoEligibility";
 import { verifyShipmentRegistration, RegistrationCheckResult } from "./verification";
 
 /**
@@ -135,7 +136,7 @@ async function saveBlocked(
        order_name = EXCLUDED.order_name, status = 'blocked', block_reason = EXCLUDED.block_reason,
        test_mode = EXCLUDED.test_mode, delivery_code_status = EXCLUDED.delivery_code_status,
        insurance_status = EXCLUDED.insurance_status, updated_at = now()
-     WHERE postnl_shipments.status <> 'confirmed'`,
+     WHERE postnl_shipments.status NOT IN ('confirmed', 'pending', 'submission_uncertain')`,
     [shop, orderId, orderName ?? null, reason, testMode, deliveryCodeStatus, insuranceStatus]
   );
 }
@@ -246,21 +247,28 @@ export async function recheckShipmentRegistration(shop: string, orderId: string)
  * barcode) should ever move a shipment to "confirmed", and this code never
  * does that on its own.
  */
-export async function createShipmentForOrder(shop: string, orderId: string): Promise<ShipmentStatus> {
+export async function createShipmentForOrder(shop: string, orderId: string, automatic?: { testMode: boolean }): Promise<ShipmentStatus> {
   const [existing] = await query<ShipmentRow>(
     `SELECT ${SELECT_COLUMNS} FROM postnl_shipments WHERE shop_domain = $1 AND order_id = $2`,
     [shop, orderId]
   );
-  if (existing?.status === "confirmed") return toStatus(existing);
-  if (existing?.status === "pending" && Date.now() - new Date(existing.updated_at).getTime() < 2 * 60 * 1000) {
-    return toStatus(existing);
-  }
+  if (existing && ["confirmed", "pending", "submission_uncertain"].includes(existing.status)) return toStatus(existing);
 
   const settings = await getPostnlSettings();
   const order = await getOrderForShipment(orderId);
   if (!order) {
     await saveBlocked(shop, orderId, undefined, "Deze bestelling kon niet bij Shopify worden opgehaald.", settings.testMode);
     return (await getShipmentStatus(shop, orderId))!;
+  }
+
+  if (automatic) {
+    const reason = automatic.testMode !== settings.testMode
+      ? "De PostNL-modus is gewijzigd sinds deze bestelling in de wachtrij kwam. Controleer de zending handmatig."
+      : automaticPostnlBlockReason(order, automaticPostnlRates());
+    if (reason) {
+      await saveBlocked(shop, orderId, order.name, reason, settings.testMode);
+      return (await getShipmentStatus(shop, orderId))!;
+    }
   }
 
   const sender = {
@@ -294,7 +302,8 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
     await saveBlocked(shop, orderId, order.name, "Deze bestelling bevat een cadeaubon of een ongeldig bedrag en moet handmatig worden verzonden.", settings.testMode);
     return (await getShipmentStatus(shop, orderId))!;
   }
-  const orderValueCents = order.lineItems.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0);
+  const orderValueCents = automatic ? Math.round(Number(order.subtotal) * 100)
+    : order.lineItems.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0);
   const decision = decideInsurance(settings, orderValueCents);
   if (decision.blocked) {
     await saveBlocked(shop, orderId, order.name, decision.blockReason ?? "Onbekende blokkade.", settings.testMode);
@@ -321,7 +330,7 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
 
   // Claim the row before calling PostNL so a near-simultaneous second
   // click can't also submit while this one's result is still unknown.
-  await query(
+  const [claim] = await query(
     `INSERT INTO postnl_shipments (shop_domain, order_id, order_name, insured_value_cents, product_value_cents, delivery_code_requested, status, test_mode, delivery_code_status, insurance_status)
      VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9)
      ON CONFLICT (shop_domain, order_id) DO UPDATE SET
@@ -331,7 +340,8 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
        block_reason = NULL, error_message = NULL, test_mode = EXCLUDED.test_mode,
        delivery_code_status = EXCLUDED.delivery_code_status, insurance_status = EXCLUDED.insurance_status,
        updated_at = now()
-     WHERE postnl_shipments.status <> 'confirmed'`,
+     WHERE postnl_shipments.status NOT IN ('confirmed', 'pending', 'submission_uncertain')
+     RETURNING order_id`,
     [
       shop, orderId, order.name,
       decision.insured ? Math.round(Number(decision.insuredValueEur) * 100) : null,
@@ -339,6 +349,8 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
       initialDeliveryCodeStatus, initialInsuranceStatus,
     ]
   );
+
+  if (!claim) return (await getShipmentStatus(shop, orderId))!;
 
   const productOptions = decision.insured || decision.deliveryCodeRequired
     ? [{ Characteristic: settings.productOptionCharacteristic, Option: settings.productOptionOption }]
@@ -388,7 +400,7 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
          tracking_number = $6, tracking_url = $7, error_message = NULL, block_reason = NULL,
          delivery_code_status = $8, insurance_status = $9, http_status = $10, api_version = $11,
          endpoint_used = $12, warnings = $13, postnl_errors = '[]'::jsonb,
-         sanitized_request = $14, sanitized_response = $15, preview_png = $16, updated_at = now()
+         sanitized_request = $14, sanitized_response = $15, preview_png = $16, verification_blocked = ($1 = 'confirmed'), updated_at = now()
        WHERE shop_domain = $17 AND order_id = $18`,
       [
         confirm ? "confirmed" : "preview",
@@ -444,7 +456,7 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
     }
     await saveRegistrationResult(shop, orderId, registration);
 
-    if (confirm && settings.fulfillmentMode === "manual") {
+    if (confirm && (automatic || settings.fulfillmentMode === "manual")) {
       // Manual fulfilment stays the default — the label/barcode is written
       // back, but Shopify's own fulfillment is left to staff to mark, not
       // created automatically here. A sandbox/preview shipment never
@@ -473,12 +485,15 @@ export async function createShipmentForOrder(shop: string, orderId: string): Pro
     const deliveryCodeStatus: ServiceStatus = decision.deliveryCodeRequired ? "refused" : "not_applicable";
     const insuranceStatus: ServiceStatus = decision.insured ? "refused" : "not_applicable";
 
+    const unknownRegistration = confirm && ![400, 401, 403, 422].includes(httpStatus ?? 0);
     await query(
-      `UPDATE postnl_shipments SET status = 'error', error_message = $1, http_status = $2,
+      `UPDATE postnl_shipments SET status = $9, error_message = $1, http_status = $2,
          postnl_errors = $3, sanitized_request = $4, delivery_code_status = $5, insurance_status = $6,
          updated_at = now()
-       WHERE shop_domain = $7 AND order_id = $8`,
-      [message.slice(0, 2000), httpStatus, JSON.stringify(errorsBody), JSON.stringify(sanitizeRequest(request)), deliveryCodeStatus, insuranceStatus, shop, orderId]
+       WHERE shop_domain = $7 AND order_id = $8 AND status = 'pending'`,
+      [unknownRegistration ? "Controleer de aanmelding bij PostNL voordat een nieuw label wordt gemaakt." : message.slice(0, 2000),
+       httpStatus, JSON.stringify(errorsBody), JSON.stringify(sanitizeRequest(request)), deliveryCodeStatus, insuranceStatus, shop, orderId,
+       unknownRegistration ? "submission_uncertain" : "error"]
     );
     return (await getShipmentStatus(shop, orderId))!;
   }

@@ -167,6 +167,30 @@ function startInvoiceScheduler(serverPort) {
   setInterval(run, 15_000);
 }
 
+function startAutomaticPostnlScheduler(serverPort) {
+  const secret = process.env.CRON_SECRET;
+  if (process.env.POSTNL_AUTO_LABELS_ENABLED !== "true" || !secret) return;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const response = await fetch(`http://127.0.0.1:${serverPort}/api/cron/postnl-labels`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${secret}` },
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!response.ok) console.error("[postnl-auto] scheduler HTTP", response.status);
+    } catch (error) {
+      console.error("[postnl-auto] scheduler failed:", error.message);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(run, 10_000);
+  setInterval(run, 15_000);
+}
+
 app
   .prepare()
   .then(() => {
@@ -189,6 +213,7 @@ app
       startWoocommerceScheduler(port);
       startSoldImageScheduler(port);
       startInvoiceScheduler(port);
+      startAutomaticPostnlScheduler(port);
     });
   })
   .catch((err) => {

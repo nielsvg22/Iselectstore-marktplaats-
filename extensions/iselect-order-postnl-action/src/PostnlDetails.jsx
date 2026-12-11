@@ -34,7 +34,10 @@ const RESULT_STATUS_TEXT = {
   preview: "Testzending aangemaakt (sandbox) — geen echte, betaalde PostNL-zending.",
   confirmed: "Zending aangemeld bij PostNL.",
   blocked: "Niet aangemeld bij PostNL.",
-  pending: "Wordt verwerkt…",
+  pending: "Aanmelding is gestart. Controleer bij PostNL voordat je bij twijfel een tweede label maakt.",
+  auto_queued: "Automatische aanmelding staat klaar.",
+  auto_checking: "Bestelling wordt gecontroleerd voor automatische aanmelding…",
+  submission_uncertain: "PostNL heeft de aanmelding nog niet bevestigd. Controleer de zending voordat je een nieuw label maakt.",
   error: "Er ging iets mis bij PostNL.",
 };
 
@@ -219,7 +222,7 @@ export function PostnlDetails() {
   const shipment = data?.shipment;
   const order = data?.order;
   const preview = data?.preview;
-  const hasResult = shipment && ["preview", "confirmed", "blocked", "error"].includes(shipment.status);
+  const hasResult = shipment && ["preview", "confirmed", "blocked", "error", "submission_uncertain"].includes(shipment.status);
   const currency = order?.currency || "EUR";
 
   const productValueCents = order?.lineItems?.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0) ?? null;
@@ -541,9 +544,11 @@ export function PostnlDetails() {
         </s-section>
       )}
 
+      {["pending", "auto_queued", "auto_checking"].includes(shipment?.status) &&
+        <s-paragraph>{RESULT_STATUS_TEXT[shipment.status]}</s-paragraph>}
       <s-stack direction="inline" gap="base">
         {!hasResult && (
-          <s-button variant="primary" disabled={busy || !order || preview?.blocked} onClick={submit}>
+          <s-button variant="primary" disabled={busy || !order || preview?.blocked || ["pending", "auto_queued", "auto_checking"].includes(shipment?.status)} onClick={submit}>
             {data?.testMode === false ? "Aanmelden bij PostNL (PRODUCTIE — echte zending)" : "Aanmelden bij PostNL"}
           </s-button>
         )}
