@@ -1,7 +1,6 @@
 import { query } from "@/lib/db";
 import { getProductWarrantyMonths } from "@/lib/shopify/client";
 import { buildMarginInvoice } from "@/lib/invoices/pdf";
-import { isInvoiceTestRecipient } from "@/lib/invoices/testRecipient";
 
 export interface InvoiceAddress {
   name?: string;
@@ -39,6 +38,13 @@ export type CreateInvoiceResult = { created: true } | { created: false; reason: 
  * never saw, or that predate this feature) — both must apply the exact same
  * safety checks, or an order could get an invoice through one path that the
  * other would have refused.
+ *
+ * Any qualifying paid order gets an invoice built and stored so staff can
+ * view/print it — that part isn't restricted to the test address. Whether
+ * it's ever e-mailed to the customer is a wholly separate gate: queue.ts and
+ * the extension's "resend" action only ever touch rows whose e-mail matches
+ * INVOICE_TEST_RECIPIENT, so a real customer's invoice is created but never
+ * queued for sending until that restriction is lifted on purpose.
  */
 export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceOrder): Promise<CreateInvoiceResult> {
   const seller = [process.env.INVOICE_SELLER_NAME, process.env.INVOICE_SELLER_ADDRESS,
@@ -52,7 +58,7 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
 
   const address = order.billingAddress;
   const email = order.email || order.contactEmail;
-  if (!email || !isInvoiceTestRecipient(email)) return { created: false, reason: "test-recipient" };
+  if (!email) return { created: false, reason: "manual-review" };
   if (order.financialStatus !== "paid" || order.currency !== "EUR" ||
       !/^0(?:\.0{1,2})?$/.test(order.totalTax) ||
       !Number.isSafeInteger(order.orderNumber) || !order.name ||

@@ -8,8 +8,7 @@ export function InvoiceDetails() {
   const [message, setMessage] = useState("");
 
   const REASON_TEXT = {
-    "test-recipient": "Deze bestelling staat niet op het testadres, dus er wordt nog geen factuur aangemaakt.",
-    "manual-review": "Deze bestelling moet eerst handmatig worden gecontroleerd (bedragen, adres of een cadeaubon) voordat er een factuur komt.",
+    "manual-review": "Deze bestelling moet eerst handmatig worden gecontroleerd (bedragen, adres, e-mailadres of een cadeaubon) voordat er een factuur komt.",
     "seller-config-missing": "De factuurgegevens van de verkoper ontbreken nog in de instellingen.",
     "order-not-found": "Deze bestelling kon niet bij Shopify worden opgehaald.",
     "generation-failed": "De factuur kon nu niet worden aangemaakt. Probeer het later opnieuw.",
