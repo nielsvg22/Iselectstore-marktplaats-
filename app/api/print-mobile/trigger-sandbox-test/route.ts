@@ -29,10 +29,10 @@ export async function POST(req: NextRequest) {
 
   let labelResult;
   try {
-    // runSandboxTest() throws synchronously (before its own try/catch) when
-    // PostNL isn't in test mode — surface that as a normal JSON error
-    // instead of an unhandled 500 with an empty body.
-    labelResult = await runSandboxTest("print-mobile-test", orderNumber, orderNumber, 50000);
+    // skipTestModeGuard: this test page never uses confirm=true or the
+    // production key regardless — it shouldn't be blocked by whatever the
+    // shop-wide sandbox/production switch happens to be set to right now.
+    labelResult = await runSandboxTest("print-mobile-test", orderNumber, orderNumber, 50000, { skipTestModeGuard: true });
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "PostNL-sandboxtest is mislukt." }, { status: 409 });
   }

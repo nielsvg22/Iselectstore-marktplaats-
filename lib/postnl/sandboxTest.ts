@@ -137,9 +137,19 @@ function sanitizeResponse(raw: unknown): unknown {
  * simulated value can never reach a production PostNL submission, however
  * this function is called.
  */
-export async function runSandboxTest(shop: string, orderId: string, orderName: string | undefined, simulatedValueCents: number): Promise<SandboxTestResult> {
+export async function runSandboxTest(
+  shop: string, orderId: string, orderName: string | undefined, simulatedValueCents: number,
+  options?: { skipTestModeGuard?: boolean }
+): Promise<SandboxTestResult> {
   const settings = await getPostnlSettings();
-  if (!settings.testMode) {
+  // The Shopify control screen's own sandbox-test button must still only
+  // run while the shop-wide sandbox/production switch is on sandbox, so a
+  // merchant can't be confused about which key/host their test used. The
+  // mobile print-test page is a different, always-sandbox-only feature
+  // (never confirm=true, never the production key) with no such switch of
+  // its own, so it opts out of this guard instead of being blocked by
+  // whatever Twan's control screen happens to be set to right now.
+  if (!settings.testMode && !options?.skipTestModeGuard) {
     throw new Error("Sandboxtests met een gesimuleerde productwaarde zijn alleen beschikbaar in testmodus.");
   }
   if (!Number.isSafeInteger(simulatedValueCents) || simulatedValueCents <= 0) {
