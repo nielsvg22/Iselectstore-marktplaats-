@@ -192,7 +192,7 @@ describe("updateQuickProduct — quick-edit save", () => {
       productId: "1659199999",
       productType: "iPad",
       values: {
-        model: "iPad Air",
+        model: "iPad Air 11-inch (M2)",
         storage_gb: "64",
         color: "Blauw",
         condition: "Nette staat",

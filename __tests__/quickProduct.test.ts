@@ -176,6 +176,14 @@ describe("metafield mapping — Test B (single source of truth)", () => {
     subscription: "single_line_text_field",
     simlock: "single_line_text_field",
     manufacturer_name: "single_line_text_field",
+    screen_type: "single_line_text_field",
+    screen_resolution: "single_line_text_field",
+    battery_info: "single_line_text_field",
+    weight_grams: "number_integer",
+    dimensions_mm: "single_line_text_field",
+    connector_type: "single_line_text_field",
+    water_resistance: "single_line_text_field",
+    ram_options: "single_line_text_field",
   };
 
   it("every FIELD_LIBRARY key maps to its live metafield type", () => {

@@ -13,6 +13,7 @@ import { autoPostProductToTiktok } from "@/lib/tiktok/autoSync";
 import { autoPostProductToFacebook } from "@/lib/facebook/autoSync";
 import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
 import { checkTemplateCompletenessAndNotify } from "@/lib/catalog/completenessCheck";
+import { autoFillMissingFieldsFromPhotos } from "@/lib/ai/autoFillFromPhotos";
 import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 import { isLinkedWoocommerceProduct } from "@/lib/woocommerce/productLink";
 
@@ -66,17 +67,27 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Catches a product created via Shopify's own native "Dupliceren" action
-  // (bypasses this app's Quick Create validation entirely) with missing
-  // required fields or an invalid dropdown value — see that module's
-  // comment. Never relevant for a WooCommerce import, which never has these
-  // metafields filled in the first place by design (lib/woocommerce/sync.ts)
-  // and would otherwise fire this on every single import. Fire-and-forget,
-  // same reasoning as the social auto-post calls below.
+  // Covers exactly the same "created via Shopify's own native screen" case
+  // as checkTemplateCompletenessAndNotify just below, but tries to actually
+  // FIX it first: runs the same AI photo recognition the quick-create/
+  // product-details panels offer manually, filling in only fields that are
+  // still empty (title/manually-typed values always win — see that
+  // module's header comment). Chained (not awaited — same reasoning as the
+  // GoedGeplaatst/social calls below: an image download + vision-API round
+  // trip is too slow to hold up this webhook response without risking a
+  // Shopify retry) so the completeness check still only runs after this has
+  // had its chance to close the gap. Never relevant for a WooCommerce
+  // import, same reasoning as checkTemplateCompletenessAndNotify below.
   if (!isWoocommerceImport) {
-    checkTemplateCompletenessAndNotify(productId, product).catch(() => {
-      /* checkTemplateCompletenessAndNotify already logs its own failures */
-    });
+    autoFillMissingFieldsFromPhotos(productId, product)
+      .catch(() => {
+        /* autoFillMissingFieldsFromPhotos already logs its own failures */
+      })
+      .then(() => {
+        checkTemplateCompletenessAndNotify(productId, product).catch(() => {
+          /* checkTemplateCompletenessAndNotify already logs its own failures */
+        });
+      });
   }
 
   await updateLifecycleState(product).catch((err) => {

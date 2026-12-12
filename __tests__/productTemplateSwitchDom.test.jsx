@@ -65,7 +65,10 @@ describe("ProductForm producttype-wissel (spec §4)", () => {
     let labels = fieldLabels(container);
     expect(hasLabel(labels, "SIM")).toBe(true);
     expect(hasLabel(labels, "Opslag (GB)")).toBe(true);
-    expect(hasLabel(labels, "Chip")).toBe(false);
+    // Chip is nu ook een (optioneel, auto-aangevuld) iPhone-veld — zie
+    // lib/templates/modelSpecs.ts — dus geen cross-contaminatie meer zoals
+    // toen deze test geschreven werd, maar een legitiem eigen veld.
+    expect(hasLabel(labels, "Chip")).toBe(true);
     expect(container.querySelector("#ai-shortcut")?.textContent).toContain("Haal info op via AI-foto");
 
     // MacBook: chip/CPU/GPU/RAM wel, iPhone-SIM niet, en zeker geen watch-velden
@@ -79,12 +82,14 @@ describe("ProductForm producttype-wissel (spec §4)", () => {
     expect(hasLabel(labels, "SIM")).toBe(false);
     expect(hasLabel(labels, "Kastmaat")).toBe(false);
 
-    // Apple Watch (acceptatie spec §4): géén MacBook-/chip-velden
+    // Apple Watch (acceptatie spec §4): géén MacBook-velden
     await switchType(container, "Apple Watch");
     labels = fieldLabels(container);
     expect(hasLabel(labels, "Kastmaat")).toBe(true);
     expect(hasLabel(labels, "Serie")).toBe(true);
-    expect(hasLabel(labels, "Chip")).toBe(false);
+    // Chip is ook hier nu een legitiem (optioneel, auto-aangevuld) veld —
+    // zie lib/templates/modelSpecs.ts.
+    expect(hasLabel(labels, "Chip")).toBe(true);
     expect(hasLabel(labels, "RAM (GB)")).toBe(false);
     expect(hasLabel(labels, "Schermformaat")).toBe(false);
     expect(hasLabel(labels, "CPU-variant")).toBe(false);

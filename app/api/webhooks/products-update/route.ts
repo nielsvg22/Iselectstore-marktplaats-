@@ -31,6 +31,7 @@ import { autoPostProductToInstagram } from "@/lib/instagram/autoSync";
 import { autoPostProductToTiktok } from "@/lib/tiktok/autoSync";
 import { autoPostProductToFacebook } from "@/lib/facebook/autoSync";
 import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
+import { autoFillMissingFieldsFromPhotos } from "@/lib/ai/autoFillFromPhotos";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -118,6 +119,22 @@ export async function POST(req: NextRequest) {
   ).catch(() => {
     /* autoSyncCatalogCondition already logs its own failures */
   });
+
+  // Covers the common "create-then-add-photos" flow, and a product edited
+  // straight through Shopify's own native screens (no app extension
+  // involved): runs the same AI photo recognition the quick-create/
+  // product-details panels offer manually, filling in only fields that are
+  // still empty — title/manually-typed values always win, see that
+  // module's header comment. Own natural idempotency (a field drops out of
+  // the "missing" set once filled) means this is a cheap no-op once the
+  // product is complete. Not awaited, same reasoning as the social/
+  // GoedGeplaatst calls below — an image download + vision-API round trip
+  // is too slow to hold up this webhook response.
+  if (!isWoocommerceImport) {
+    autoFillMissingFieldsFromPhotos(productId, product).catch(() => {
+      /* autoFillMissingFieldsFromPhotos already logs its own failures */
+    });
+  }
 
   // If the product is back in stock, notify matching subscriptions inline.
   if (isBackInStock(product)) {
