@@ -6,26 +6,33 @@
 // entirely — this is a one-device peek, not a multi-claimant queue.
 import { query } from "../db";
 
+export type MobilePrintJobKind = "invoice" | "label";
+
 export interface MobilePrintJob {
   id: number;
   order_number: string;
+  kind: MobilePrintJobKind;
   status: string;
   created_at: string;
 }
 
-export async function createMobilePrintJob(orderNumber: string, pdfBytes: Uint8Array): Promise<number> {
+export async function createMobilePrintJob(orderNumber: string, pdfBytes: Uint8Array, kind: MobilePrintJobKind): Promise<number> {
   const rows = await query<{ id: number }>(
-    `INSERT INTO mobile_print_jobs (order_number, pdf_data) VALUES ($1, $2) RETURNING id`,
-    [orderNumber, Buffer.from(pdfBytes)]
+    `INSERT INTO mobile_print_jobs (order_number, pdf_data, kind) VALUES ($1, $2, $3) RETURNING id`,
+    [orderNumber, Buffer.from(pdfBytes), kind]
   );
   return rows[0].id;
 }
 
-export async function getLatestMobilePrintJob(): Promise<MobilePrintJob | null> {
-  const rows = await query<MobilePrintJob>(
-    `SELECT id, order_number, status, created_at FROM mobile_print_jobs ORDER BY created_at DESC LIMIT 1`
-  );
-  return rows[0] ?? null;
+/** Twan prints the invoice on a normal printer and the label on a label
+ * printer — two distinct physical outputs, so this returns the latest job
+ * of EACH kind rather than a single overall "latest" job. */
+export async function getLatestMobilePrintJobs(): Promise<{ invoice: MobilePrintJob | null; label: MobilePrintJob | null }> {
+  const [invoiceRows, labelRows] = await Promise.all([
+    query<MobilePrintJob>(`SELECT id, order_number, kind, status, created_at FROM mobile_print_jobs WHERE kind = 'invoice' ORDER BY created_at DESC LIMIT 1`),
+    query<MobilePrintJob>(`SELECT id, order_number, kind, status, created_at FROM mobile_print_jobs WHERE kind = 'label' ORDER BY created_at DESC LIMIT 1`),
+  ]);
+  return { invoice: invoiceRows[0] ?? null, label: labelRows[0] ?? null };
 }
 
 export async function getMobilePrintJobPdf(id: number): Promise<Buffer | null> {

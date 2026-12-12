@@ -1,10 +1,14 @@
-// Runs the SAME, already-tested PostNL sandbox-test flow used elsewhere
-// (fictional receiver, always confirm=false, never touches a real order)
-// and queues the resulting real sandbox label for the mobile print app,
-// then pushes a notification to every subscribed phone.
+// Simulates a full paid-order print flow without touching a real order:
+// a real margin-invoice PDF (same builder/design as production, fictional
+// buyer/items) + a real PostNL sandbox label (fictional receiver,
+// confirm=false — see lib/postnl/sandboxTest.ts), each queued as its own
+// mobile print job so the phone shows them as two separate documents —
+// matching Twan's real setup of a normal printer for the invoice and a
+// label printer for the shipping label.
 import { NextRequest, NextResponse } from "next/server";
 import { checkAdminPassword } from "@/lib/adminAuth";
 import { runSandboxTest, getSandboxTestLabelPdf } from "@/lib/postnl/sandboxTest";
+import { buildMarginInvoice } from "@/lib/invoices/pdf";
 import { createMobilePrintJob } from "@/lib/printMobile/queue";
 import { notifyAllSubscriptions } from "@/lib/printMobile/push";
 
@@ -15,32 +19,56 @@ export async function POST(req: NextRequest) {
   if (authError) return authError;
 
   const orderNumber = `MOBIEL-TEST-${Date.now().toString().slice(-6)}`;
-  let result;
+
+  const seller = [process.env.INVOICE_SELLER_NAME, process.env.INVOICE_SELLER_ADDRESS,
+    process.env.INVOICE_SELLER_POSTAL_CITY, process.env.INVOICE_SELLER_COUNTRY,
+    process.env.INVOICE_SELLER_VAT_ID, process.env.INVOICE_SELLER_KVK];
+  if (!seller.every((value) => value?.trim())) {
+    return NextResponse.json({ error: "Factuurgegevens van de verkoper (INVOICE_SELLER_*) ontbreken." }, { status: 409 });
+  }
+
+  let labelResult;
   try {
     // runSandboxTest() throws synchronously (before its own try/catch) when
     // PostNL isn't in test mode — surface that as a normal JSON error
     // instead of an unhandled 500 with an empty body.
-    result = await runSandboxTest("print-mobile-test", orderNumber, orderNumber, 50000);
+    labelResult = await runSandboxTest("print-mobile-test", orderNumber, orderNumber, 50000);
   } catch (err) {
     return NextResponse.json({ error: err instanceof Error ? err.message : "PostNL-sandboxtest is mislukt." }, { status: 409 });
   }
 
-  if (result.status !== "preview") {
-    return NextResponse.json({ error: result.errorMessage || result.blockReason || "PostNL-sandboxtest is mislukt." }, { status: 502 });
+  if (labelResult.status !== "preview") {
+    return NextResponse.json({ error: labelResult.errorMessage || labelResult.blockReason || "PostNL-sandboxtest is mislukt." }, { status: 502 });
   }
 
-  const pdf = await getSandboxTestLabelPdf(result.id);
-  if (!pdf) {
+  const labelPdf = await getSandboxTestLabelPdf(labelResult.id);
+  if (!labelPdf) {
     return NextResponse.json({ error: "Geen label-PDF ontvangen van PostNL." }, { status: 502 });
   }
 
-  const jobId = await createMobilePrintJob(orderNumber, pdf);
+  const { pdf: invoicePdf } = await buildMarginInvoice({
+    number: `TEST-${orderNumber}`,
+    orderName: orderNumber,
+    issuedAt: new Date(),
+    currency: "EUR",
+    seller: seller as string[],
+    buyer: ["Jan Jansen", "Hoofdstraat 12", "6685AS Haalderen", "Nederland"],
+    items: [{ title: "Testartikel (mobiele printtest)", quantity: 1, total: "500.00" }],
+    discount: "0.00",
+    shipping: "0.00",
+    total: "500.00",
+  });
+
+  const [invoiceJobId, labelJobId] = await Promise.all([
+    createMobilePrintJob(orderNumber, invoicePdf, "invoice"),
+    createMobilePrintJob(orderNumber, labelPdf, "label"),
+  ]);
 
   await notifyAllSubscriptions({
-    title: "Nieuw PostNL-label",
-    body: `Testlabel ${orderNumber} staat klaar om te printen.`,
+    title: "Nieuwe testbestelling",
+    body: `${orderNumber}: factuur + PostNL-label staan klaar om te printen.`,
     url: "/print-mobile",
   }).catch(() => {});
 
-  return NextResponse.json({ ok: true, jobId, orderNumber });
+  return NextResponse.json({ ok: true, orderNumber, invoiceJobId, labelJobId });
 }

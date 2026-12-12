@@ -18,16 +18,50 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
 }
 
+function PrintableDocument({ title, job, password }: { title: string; job: Job; password: string }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      try {
+        iframeRef.current?.contentWindow?.print();
+      } catch {
+        // ignore — fall back to the manual button
+      }
+    }, 800);
+    return () => clearTimeout(timeout);
+  }, [job.id]);
+
+  return (
+    <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16, marginBottom: 16 }}>
+      <div style={{ fontWeight: 600, marginBottom: 8 }}>{title}: {job.orderNumber}</div>
+      <iframe
+        ref={iframeRef}
+        src={`${job.pdfUrl}?password=${encodeURIComponent(password)}`}
+        style={{ width: "100%", height: 400, border: "1px solid #e5e7eb", borderRadius: 8 }}
+        title={title}
+      />
+      <button
+        onClick={() => iframeRef.current?.contentWindow?.print()}
+        style={{ marginTop: 12, width: "100%", padding: "12px 16px", borderRadius: 10, border: "none", background: "#f9858b", color: "#1f3049", fontWeight: 700 }}
+      >
+        Printen
+      </button>
+    </div>
+  );
+}
+
 export function PrintMobileClient() {
   const [password, setPassword] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [pushStatus, setPushStatus] = useState<"idle" | "enabling" | "enabled" | "error">("idle");
-  const [job, setJob] = useState<Job | null>(null);
+  const [invoiceJob, setInvoiceJob] = useState<Job | null>(null);
+  const [labelJob, setLabelJob] = useState<Job | null>(null);
   const [testStatus, setTestStatus] = useState<"idle" | "sending" | "error">("idle");
   const [testError, setTestError] = useState<string | null>(null);
-  const lastJobId = useRef<number | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const lastInvoiceId = useRef<number | null>(null);
+  const lastLabelId = useRef<number | null>(null);
 
   useEffect(() => {
     const stored = typeof window !== "undefined" ? window.localStorage.getItem(PASSWORD_KEY) : null;
@@ -46,26 +80,31 @@ export function PrintMobileClient() {
     }
   }
 
+  async function refresh(pw: string) {
+    try {
+      const res = await fetch("/api/print-mobile/pending", { headers: { "x-admin-password": pw } });
+      const data = await res.json();
+      if (data.invoice && data.invoice.id !== lastInvoiceId.current) {
+        lastInvoiceId.current = data.invoice.id;
+        setInvoiceJob(data.invoice);
+      }
+      if (data.label && data.label.id !== lastLabelId.current) {
+        lastLabelId.current = data.label.id;
+        setLabelJob(data.label);
+      }
+    } catch {
+      // ignore, retry on next tick
+    }
+  }
+
   // Polling fallback (works while this tab is open) — the service worker's
   // push notification is what wakes this up when closed/locked.
   useEffect(() => {
     if (!password) return;
     let cancelled = false;
-    async function poll() {
-      try {
-        const res = await fetch("/api/print-mobile/pending", { headers: { "x-admin-password": password! } });
-        const data = await res.json();
-        if (cancelled) return;
-        if (data.job && data.job.id !== lastJobId.current) {
-          lastJobId.current = data.job.id;
-          setJob(data.job);
-        }
-      } catch {
-        // ignore, retry on next tick
-      }
-    }
-    poll();
-    const interval = setInterval(poll, 5000);
+    const tick = () => { if (!cancelled) refresh(password); };
+    tick();
+    const interval = setInterval(tick, 5000);
     return () => {
       cancelled = true;
       clearInterval(interval);
@@ -79,36 +118,11 @@ export function PrintMobileClient() {
     if (!password || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("/print-mobile-sw.js").catch(() => {});
     function onMessage(event: MessageEvent) {
-      if (event.data?.type === "label-ready") {
-        fetch("/api/print-mobile/pending", { headers: { "x-admin-password": password! } })
-          .then((res) => res.json())
-          .then((data) => {
-            if (data.job) {
-              lastJobId.current = data.job.id;
-              setJob(data.job);
-            }
-          })
-          .catch(() => {});
-      }
+      if (event.data?.type === "label-ready") refresh(password!);
     }
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [password]);
-
-  // Best-effort auto-print whenever a (new) job renders — iOS Safari only
-  // allows the native print sheet from within a user-gesture context, so
-  // this can silently no-op; the manual "Printen" button always works.
-  useEffect(() => {
-    if (!job) return;
-    const timeout = setTimeout(() => {
-      try {
-        iframeRef.current?.contentWindow?.print();
-      } catch {
-        // ignore — fall back to the manual button
-      }
-    }, 800);
-    return () => clearTimeout(timeout);
-  }, [job]);
 
   async function enablePush() {
     if (!password) return;
@@ -206,34 +220,20 @@ export function PrintMobileClient() {
       </div>
 
       <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16, marginBottom: 16 }}>
-        <div style={{ fontWeight: 600, marginBottom: 8 }}>Test</div>
+        <div style={{ fontWeight: 600, marginBottom: 8 }}>Testbestelling</div>
+        <p style={{ color: "#6b7280", fontSize: 13, marginTop: 0 }}>Maakt een echte factuur-PDF en een echt PostNL-sandboxlabel aan, los van elkaar — net als bij een echte betaalde bestelling.</p>
         <button
           onClick={sendTest}
           disabled={testStatus === "sending"}
           style={{ padding: "10px 16px", borderRadius: 999, border: "none", background: "#1f3049", color: "#fff", fontWeight: 600 }}
         >
-          {testStatus === "sending" ? "Bezig..." : "Stuur PostNL-sandboxlabel"}
+          {testStatus === "sending" ? "Bezig..." : "Stuur testbestelling"}
         </button>
         {testStatus === "error" && <p style={{ color: "#dc2626", fontSize: 13 }}>{testError}</p>}
       </div>
 
-      {job && (
-        <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16 }}>
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>Label: {job.orderNumber}</div>
-          <iframe
-            ref={iframeRef}
-            src={`${job.pdfUrl}?password=${encodeURIComponent(password)}`}
-            style={{ width: "100%", height: 400, border: "1px solid #e5e7eb", borderRadius: 8 }}
-            title="PostNL-label"
-          />
-          <button
-            onClick={() => iframeRef.current?.contentWindow?.print()}
-            style={{ marginTop: 12, width: "100%", padding: "12px 16px", borderRadius: 10, border: "none", background: "#f9858b", color: "#1f3049", fontWeight: 700 }}
-          >
-            Printen
-          </button>
-        </div>
-      )}
+      {invoiceJob && <PrintableDocument title="Factuur (normale printer)" job={invoiceJob} password={password} />}
+      {labelJob && <PrintableDocument title="PostNL-label (labelprinter)" job={labelJob} password={password} />}
     </main>
   );
 }
