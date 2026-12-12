@@ -30,7 +30,7 @@ export async function saveSubscription(endpoint: string, p256dh: string, auth: s
  * response means the subscription is gone (uninstalled, permission
  * revoked) — those rows are deleted rather than retried forever.
  */
-export async function notifyAllSubscriptions(payload: { title: string; body: string; url?: string }): Promise<void> {
+export async function notifyAllSubscriptions(payload: { title: string; body: string; invoiceUrl?: string; labelUrl?: string }): Promise<void> {
   configureWebPush();
   const subs = await query<PushSubscriptionRow>(`SELECT endpoint, p256dh, auth FROM push_subscriptions`);
   const body = JSON.stringify(payload);
