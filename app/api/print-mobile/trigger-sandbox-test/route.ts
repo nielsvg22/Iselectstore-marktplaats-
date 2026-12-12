@@ -66,20 +66,22 @@ export async function POST(req: NextRequest) {
 
   // The admin password here comes straight from the server's own env var —
   // this request already authenticated as an admin, it's just building the
-  // link the push notification will open (see app/print-mobile/print),
-  // not accepting a password from anyone.
+  // links the response/push notification will open (see
+  // app/print-mobile/print), not accepting a password from anyone.
   const adminPassword = process.env.ADMIN_PANEL_PASSWORD || "";
   const buildPrintUrl = (jobId: number, docTitle: string) => {
     const pdfUrl = `${req.nextUrl.origin}/api/print-mobile/${jobId}/pdf?password=${encodeURIComponent(adminPassword)}`;
     return `${req.nextUrl.origin}/print-mobile/print?pdfUrl=${encodeURIComponent(pdfUrl)}&title=${encodeURIComponent(docTitle)}`;
   };
+  const invoiceUrl = buildPrintUrl(invoiceJobId, "Factuur");
+  const labelUrl = buildPrintUrl(labelJobId, "PostNL-label");
 
   await notifyAllSubscriptions({
     title: "Nieuwe testbestelling",
     body: `${orderNumber}: factuur + PostNL-label staan klaar om te printen.`,
-    invoiceUrl: buildPrintUrl(invoiceJobId, "Factuur"),
-    labelUrl: buildPrintUrl(labelJobId, "PostNL-label"),
+    invoiceUrl,
+    labelUrl,
   }).catch(() => {});
 
-  return NextResponse.json({ ok: true, orderNumber, invoiceJobId, labelJobId });
+  return NextResponse.json({ ok: true, orderNumber, invoiceJobId, labelJobId, invoiceUrl, labelUrl });
 }

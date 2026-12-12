@@ -161,6 +161,15 @@ export function PrintMobileClient() {
 
   async function sendTest() {
     if (!password) return;
+    // Open both tabs synchronously, inside the click handler, BEFORE the
+    // await below — Safari/Chrome only honor window.open() as "not a
+    // popup" while it's still directly inside the user gesture; opening
+    // them after an awaited fetch gets silently blocked. Each opens blank
+    // now and gets navigated to the real print page once the response
+    // comes back.
+    const invoiceWindow = window.open("", "_blank");
+    const labelWindow = window.open("", "_blank");
+
     setTestStatus("sending");
     setTestError(null);
     try {
@@ -170,9 +179,13 @@ export function PrintMobileClient() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Onbekende fout.");
+      if (invoiceWindow && data.invoiceUrl) invoiceWindow.location.href = data.invoiceUrl;
+      if (labelWindow && data.labelUrl) labelWindow.location.href = data.labelUrl;
       setTestStatus("sent");
       await refresh(password);
     } catch (err) {
+      invoiceWindow?.close();
+      labelWindow?.close();
       setTestStatus("error");
       setTestError(err instanceof Error ? err.message : String(err));
     }
