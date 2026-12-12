@@ -69,9 +69,15 @@ export async function POST(req: NextRequest) {
   // links the response/push notification will open (see
   // app/print-mobile/print), not accepting a password from anyone.
   const adminPassword = process.env.ADMIN_PANEL_PASSWORD || "";
+  // req.nextUrl.origin reflects the container's own hostname behind Coolify's
+  // proxy (e.g. "https://<container-id>:3000"), not the public domain the
+  // phone actually reached — use the forwarded host/proto the proxy sets.
+  const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
+  const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : req.nextUrl.origin;
   const buildPrintUrl = (jobId: number, docTitle: string) => {
-    const pdfUrl = `${req.nextUrl.origin}/api/print-mobile/${jobId}/pdf?password=${encodeURIComponent(adminPassword)}`;
-    return `${req.nextUrl.origin}/print-mobile/print?pdfUrl=${encodeURIComponent(pdfUrl)}&title=${encodeURIComponent(docTitle)}`;
+    const pdfUrl = `${origin}/api/print-mobile/${jobId}/pdf?password=${encodeURIComponent(adminPassword)}`;
+    return `${origin}/print-mobile/print?pdfUrl=${encodeURIComponent(pdfUrl)}&title=${encodeURIComponent(docTitle)}`;
   };
   const invoiceUrl = buildPrintUrl(invoiceJobId, "Factuur");
   const labelUrl = buildPrintUrl(labelJobId, "PostNL-label");
