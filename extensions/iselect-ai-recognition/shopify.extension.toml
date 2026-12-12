@@ -1,0 +1,16 @@
+api_version = "2026-07"
+
+[[extensions]]
+# Change the merchant-facing name of the extension in locales/en.default.json
+name = "t:name"
+handle = "iselect-ai-recognition"
+type = "ui_extension"
+uid = "e75188ba-2014-4067-8803-fcd5bb736c4c"
+
+# Separate block (not nested inside iselect-product-details) so the AI
+# button is its own visible card on the product page, rather than something
+# buried at the bottom of the main iSelect form — easier to find, and able
+# to be added/reordered independently via "Customize" on the product page.
+[[extensions.targeting]]
+module = "./src/BlockExtension.jsx"
+target = "admin.product-details.block.render"
