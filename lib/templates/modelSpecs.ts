@@ -253,7 +253,7 @@ export const IPAD_SPECS: Record<string, ModelSpec> = {
 export const WATCH_SPECS: Record<string, ModelSpec> = {
   "Series 9": {
     screen_type: "Always-On Retina LTPO OLED display", chip: "S9 SiP",
-    battery_info: "Up to 18 hours of normal use; up to 36 hours in Low Power Mode", weight_grams: 31.9,
+    battery_info: "Up to 18 hours of normal use; up to 36 hours in Low Power Mode", weight_grams: 32,
     water_resistance: "50 meter (zwemvast), ISO-norm 22810:2010; IP6X stofbestendig",
     source_url: "https://support.apple.com/111833",
   },
@@ -265,31 +265,31 @@ export const WATCH_SPECS: Record<string, ModelSpec> = {
   },
   "Series 11": {
     screen_type: "Always-On Retina display met wide-angle OLED's en LTPO", chip: "S10 chip",
-    battery_info: "Up to 24 hours of normal use; up to 38 hours in Low Power Mode", weight_grams: 30.3,
+    battery_info: "Up to 24 hours of normal use; up to 38 hours in Low Power Mode", weight_grams: 30,
     water_resistance: "50 meter (zwemvast), ISO-norm 22810:2010; IP6X stofbestendig",
     source_url: "https://support.apple.com/125093",
   },
   "SE 2": {
     screen_type: "Retina LTPO OLED display (Ion-X voorglas)", chip: "S8 SiP",
-    battery_info: "Up to 18 hours of normal use", weight_grams: 26.4,
+    battery_info: "Up to 18 hours of normal use", weight_grams: 26,
     water_resistance: "50 meter (zwemvast), ISO-norm 22810:2010",
     source_url: "https://support.apple.com/111853",
   },
   "SE 3": {
     screen_type: "Always-On Retina display met OLED en LTPO", chip: "S10 SiP",
-    battery_info: "Up to 18 hours of normal use; up to 32 hours in Low Power Mode", weight_grams: 26.3,
+    battery_info: "Up to 18 hours of normal use; up to 32 hours in Low Power Mode", weight_grams: 26,
     water_resistance: "50 meter (zwemvast), ISO-norm 22810:2010",
     source_url: "https://support.apple.com/125094",
   },
   "Ultra 2": {
     screen_type: "Always-On Retina LTPO2 OLED display (vlak saffierglas)", chip: "S9 SiP",
-    battery_info: "Up to 36 hours of normal use; up to 72 hours in Low Power Mode", weight_grams: 61.4,
+    battery_info: "Up to 36 hours of normal use; up to 72 hours in Low Power Mode", weight_grams: 61,
     water_resistance: "100 meter, ISO-norm 22810:2010; EN13319 sportduiken tot 40m",
     source_url: "https://support.apple.com/111832",
   },
   "Ultra 3": {
     screen_type: "Always-On Retina display met wide-angle OLED's en LTPO3 (vlak saffierglas)", chip: "S10 chip",
-    battery_info: "Up to 42 hours of normal use; up to 72 hours in Low Power Mode", weight_grams: 61.6,
+    battery_info: "Up to 42 hours of normal use; up to 72 hours in Low Power Mode", weight_grams: 62,
     water_resistance: "100 meter, ISO-norm 22810:2010; sportduiken tot 40 meter",
     source_url: "https://support.apple.com/125095",
   },
