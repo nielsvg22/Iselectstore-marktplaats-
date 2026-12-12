@@ -40,28 +40,35 @@ async function imageUrlToDataUrl(url: string): Promise<ImageInput | null> {
  * show a field — that field just stays flagged as missing, same as it would
  * for a product nobody ever ran AI recognition on by hand).
  */
-export async function autoFillMissingFieldsFromPhotos(productId: string, product: ShopifyProduct): Promise<void> {
+export interface AutoFillOutcome {
+  filled: { key: string; value: string | number }[];
+  /** Why nothing was filled, when filled is empty — lets a manual "Info ophalen"
+   * button in the extension show a real reason instead of silence. */
+  reason?: string;
+}
+
+export async function autoFillMissingFieldsFromPhotos(productId: string, product: ShopifyProduct): Promise<AutoFillOutcome> {
   const template = getTemplate(product.product_type);
-  if (!template) return; // not one of our recognized types
+  if (!template) return { filled: [], reason: "Onbekend producttype." };
 
   const allowedFieldKeys = ALLOWED_AI_FIELDS[template.productType] ?? [];
-  if (allowedFieldKeys.length === 0) return;
+  if (allowedFieldKeys.length === 0) return { filled: [], reason: "Geen AI-herkenning beschikbaar voor dit producttype." };
 
-  if (!product.images || product.images.length === 0) return;
+  if (!product.images || product.images.length === 0) return { filled: [], reason: "Dit product heeft nog geen foto's." };
 
   try {
     const existingValues = await getStructuredFields(productId);
     const missingKeys = allowedFieldKeys.filter((key) => !existingValues[key]?.trim());
-    if (missingKeys.length === 0) return; // nothing to fill in — common case, cheap to bail here
+    if (missingKeys.length === 0) return { filled: [], reason: "Alle velden die AI kan invullen staan al ingevuld." };
 
     const provider = createVisionProviderFromEnv();
-    if (!provider) return; // AI not configured — same safe no-op as the manual panel
+    if (!provider) return { filled: [], reason: "AI-service is niet geconfigureerd." };
 
     const sortedImages = [...product.images].sort((a, b) => a.position - b.position);
     const imageInputs = (await Promise.all(sortedImages.slice(0, 5).map((img) => imageUrlToDataUrl(img.src)))).filter(
       (img): img is ImageInput => img !== null
     );
-    if (imageInputs.length === 0) return;
+    if (imageInputs.length === 0) return { filled: [], reason: "Foto's konden niet worden opgehaald." };
 
     const service = new ProductImageRecognitionService(provider);
     const result = await service.recognize({
@@ -75,7 +82,7 @@ export async function autoFillMissingFieldsFromPhotos(productId: string, product
     // for fields that had a value, but missingKeys already guarantees that
     // can't happen here; kept as a second guard in case that ever changes.
     const toWrite = result.fields.filter((f) => missingKeys.includes(f.key) && !f.differsFromExisting);
-    if (toWrite.length === 0) return;
+    if (toWrite.length === 0) return { filled: [], reason: "Geen bruikbare informatie gevonden op de foto's." };
 
     for (const field of toWrite) {
       const mfType = AI_FIELD_METAFIELD_TYPE[field.key] ?? "single_line_text_field";
@@ -87,8 +94,11 @@ export async function autoFillMissingFieldsFromPhotos(productId: string, product
       action: "ai_auto_fill_from_photos",
       message: `Automatisch aangevuld vanaf foto's: ${toWrite.map((f) => `${f.key}=${f.value}`).join(", ")}`,
     });
+
+    return { filled: toWrite.map((f) => ({ key: f.key, value: f.value })) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await logSync({ shopifyProductId: productId, action: "ai_auto_fill_from_photos_error", message }).catch(() => {});
+    return { filled: [], reason: "Er ging iets mis bij het ophalen van de informatie." };
   }
 }

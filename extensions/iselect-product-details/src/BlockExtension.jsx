@@ -51,6 +51,7 @@ function ProductEditBlock() {
   const [savedMessage, setSavedMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [imageState, setImageState] = useState(null);
+  const [aiState, setAiState] = useState(null);
   const savedModel = useRef("");
 
   async function load() {
@@ -229,6 +230,39 @@ function ProductEditBlock() {
     }
   }
 
+  async function runAiAutoFill() {
+    if (aiState && aiState.busy) return;
+    setAiState({ busy: true, message: "" });
+    try {
+      const token = await getIdToken();
+      if (!token) {
+        setAiState({ busy: false, message: "Kon geen Shopify-sessietoken ophalen." });
+        return;
+      }
+      const res = await callBackend("/api/shopify/ai-auto-fill-now", {
+        token,
+        body: { productId },
+      });
+      if (!res.ok) {
+        setAiState({ busy: false, message: res.error || "Ophalen mislukt." });
+        return;
+      }
+      const filled = res.data.filled || [];
+      if (filled.length > 0) {
+        setAiState({
+          busy: false,
+          message: `Aangevuld vanaf foto's: ${filled.map((f) => f.key).join(", ")}.`,
+          tone: "success",
+        });
+        load();
+      } else {
+        setAiState({ busy: false, message: res.data.reason || "Niets gevonden om aan te vullen.", tone: "subdued" });
+      }
+    } catch {
+      setAiState({ busy: false, message: "Ophalen mislukt. Probeer het opnieuw." });
+    }
+  }
+
   return (
     <s-admin-block
       heading="iSelect productgegevens"
@@ -272,6 +306,18 @@ function ProductEditBlock() {
 
             <s-button loading={busy} disabled={busy} onClick={save}>
               Opslaan
+            </s-button>
+
+            <s-divider />
+            <s-text type="strong">AI-herkenning</s-text>
+            <s-text>Haalt lege velden op uit de huidige productfoto's (bijv. batterijconditie, opslag, kleur). Al ingevulde velden blijven altijd staan.</s-text>
+            {aiState && aiState.message ? (
+              <s-text tone={aiState.tone === "success" ? "success" : aiState.tone === "subdued" ? "subdued" : "critical"}>
+                {aiState.message}
+              </s-text>
+            ) : null}
+            <s-button loading={Boolean(aiState && aiState.busy)} disabled={Boolean(aiState && aiState.busy)} onClick={runAiAutoFill}>
+              Info ophalen via AI
             </s-button>
 
             <s-divider />
