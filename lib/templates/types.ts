@@ -151,6 +151,25 @@ export const FIELD_LIBRARY: Record<string, FieldDef> = {
   keyboard_included: { key: "keyboard_included", label: "Toetsenbord aanwezig", kind: "boolean", required: false },
   mouse_included: { key: "mouse_included", label: "Muis aanwezig", kind: "boolean", required: false },
 
+  // Algemene specificaties (SEO) — fabrieksspecs per model, auto-ingevuld
+  // zodra het model/serie/chip gekozen wordt (zie lib/templates/modelSpecs.ts),
+  // maar hier bewust GEEN onderdeel van shopifyTitleFields/marktplaatsAttributes/
+  // marktplaatsTitleFields/marktplaatsDescriptionFields in registry.ts — puur
+  // extra Shopify-kenmerken die de "Algemene specificaties"-accordion vullen
+  // (main-product.liquid), zodat de al bestaande Marktplaats/GoedGeplaatst-
+  // koppeling niet verandert.
+  screen_type: { key: "screen_type", label: "Schermtype", kind: "text", required: false },
+  screen_resolution: { key: "screen_resolution", label: "Resolutie", kind: "text", required: false },
+  battery_info: { key: "battery_info", label: "Accuduur (fabrieksopgave)", kind: "text", required: false },
+  weight_grams: { key: "weight_grams", label: "Gewicht (g)", kind: "number", required: false },
+  dimensions_mm: { key: "dimensions_mm", label: "Afmetingen (mm)", kind: "text", required: false },
+  // Vrije tekst (niet "select") omdat Mac-aansluitingen vaak een opsomming
+  // zijn (bv. "Drie Thunderbolt 4-poorten; HDMI; ...") terwijl iPhone/iPad
+  // altijd gewoon "USB-C" of "Lightning" krijgen via auto-aanvullen.
+  connector_type: { key: "connector_type", label: "Aansluiting", kind: "text", required: false },
+  water_resistance: { key: "water_resistance", label: "Waterbestendigheid", kind: "text", required: false },
+  ram_options: { key: "ram_options", label: "Beschikbare RAM-configuraties (fabrieksopgave)", kind: "text", required: false },
+
   // Apple Watch
   watch_series: { key: "watch_series", label: "Serie", kind: "text", required: true },
   watch_case_size: { key: "watch_case_size", label: "Kastmaat", kind: "text", required: true },

@@ -2,6 +2,7 @@ import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
 import { getTemplate, listProductTypes } from "../../../lib/templates/registry";
+import { applyModelAutofill } from "../../../lib/templates/modelSpecs";
 import {
   validateQuickProductData,
   applyTemplateDefaults,
@@ -335,7 +336,7 @@ function QuickCreateAction() {
   }
 
   function handleValueChange(key, value) {
-    setValues((prev) => ({ ...prev, [key]: value }));
+    setValues((prev) => applyModelAutofill(productType, key, value, { ...prev, [key]: value }));
     setIssues((prev) => {
       if (!prev[key]) return prev;
       const next = { ...prev };

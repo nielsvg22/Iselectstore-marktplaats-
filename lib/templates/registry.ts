@@ -58,7 +58,22 @@ const IPHONE_COLOR_OPTIONS = ["Blauw", "Geel", "Goud", "Grijs", "Groen", "Paars"
  * dropdown — dat veld blijft vrije tekst, precies zoals
  * lib/goedgeplaatst/attributeMap.ts dat al documenteert.
  */
-const IPAD_MODEL_OPTIONS = ["iPad", "iPad Air", "iPad Mini", "iPad Pro 1", "Overige modellen"];
+// Verfijnd t.o.v. de oude vier families (enkel nodig voor Marktplaats/
+// GoedGeplaatst, waar "model" bij iPad toch al NERGENS naar een attribuut
+// mapt — zie ipad.marktplaatsAttributes hieronder) zodat elke optie 1-op-1
+// overeenkomt met een echt Apple-model met zijn eigen specs (zie
+// lib/templates/modelSpecs.ts). Bestaande producten met de oude, kortere
+// waarde ("iPad Air" etc.) blijven gewoon opgeslagen — ProductForm toont zo'n
+// "legacy"-waarde als uitgeschakelde optie totdat iemand opnieuw kiest.
+const IPAD_MODEL_OPTIONS = [
+  "iPad (10th generation)", "iPad (11th generation)",
+  "iPad mini (6th generation)", "iPad mini (A17 Pro)",
+  "iPad Air 11-inch (M2)", "iPad Air 13-inch (M2)",
+  "iPad Air 11-inch (M3)", "iPad Air 13-inch (M3)",
+  "iPad Pro 11-inch (M2)", "iPad Pro 12.9-inch (M2)",
+  "iPad Pro 11-inch (M4)", "iPad Pro 13-inch (M4)",
+  "Overige modellen",
+];
 const IPAD_COLOR_OPTIONS = ["Blauw", "goud", "Grijs", "Groen", "Rose Goud", "Wit", "zilver", "Zwart", "Overige kleuren"];
 const MACBOOK_MODEL_OPTIONS = ["MacBook", "MacBook Pro", "MacBook Air", "Overige modellen"];
 // categoryId 350 (Apple Desktops) is gedeeld tussen iMac en Mac mini — de
@@ -69,6 +84,10 @@ const MACBOOK_MODEL_OPTIONS = ["MacBook", "MacBook Pro", "MacBook Air", "Overige
 const IMAC_MODEL_OPTIONS = ["iMac Pro", "iMac", "Overige modellen"];
 const MACMINI_MODEL_OPTIONS = ["Mac Mini", "Mac Pro", "Powermac", "Overige modellen"];
 const APPLE_WATCH_COLOR_OPTIONS = ["Blauw", "Geel", "Grijs", "Groen", "Oranje", "Paars", "Rood", "Roze", "Wit", "Zilver", "Zwart"];
+// Was vrije tekst; vastgezet op een dropdown zodat specs (zie modelSpecs.ts)
+// exact op de serie kunnen matchen — "watch_series" mapt sowieso al nergens
+// naar een Marktplaats/GoedGeplaatst-attribuut (zie applewatch.marktplaatsAttributes).
+const WATCH_SERIES_OPTIONS = ["Series 9", "Series 10", "Series 11", "SE 2", "SE 3", "Ultra 2", "Ultra 3", "Overige modellen"];
 
 /**
  * "Schermformaat" was eerder bewust ongemapt gelaten bij GoedGeplaatst
@@ -100,10 +119,24 @@ const iphone: ProductTemplate = {
       "sell_price",
       "new_price",
       "manufacturer_name",
+      "screen_size",
+      "screen_type",
+      "screen_resolution",
+      "battery_info",
+      "weight_grams",
+      "dimensions_mm",
+      "connector_type",
+      "water_resistance",
     ),
+    // "chip" is bij Mac verplicht (FIELD_LIBRARY.chip) — bij iPhone niet,
+    // het wordt toch altijd automatisch ingevuld zodra "model" gekozen is.
+    { ...FIELD_LIBRARY.chip, required: false },
   ],
   shopifyTitleFields: ["model", "storage_gb", "color"],
-  shopifyFeatureFields: ["model", "storage_gb", "color", "sim_type", "battery_percentage", "condition", "warranty_months"],
+  shopifyFeatureFields: [
+    "model", "storage_gb", "color", "sim_type", "battery_percentage", "condition", "warranty_months",
+    "screen_size", "screen_type", "screen_resolution", "chip", "battery_info", "weight_grams", "dimensions_mm", "connector_type", "water_resistance",
+  ],
   marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months", "cosmetic_highlight"],
   marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "sim_type", "cosmetic_highlight", "cosmetic_notes", "accessories", "box_included"],
   // Order matches the real Marktplaats "Telefoons | Apple" listing layout:
@@ -150,10 +183,21 @@ const ipad: ProductTemplate = {
       "subscription",
       "simlock",
       "manufacturer_name",
+      "screen_type",
+      "screen_resolution",
+      "battery_info",
+      "weight_grams",
+      "dimensions_mm",
+      "connector_type",
+      "water_resistance",
     ),
+    { ...FIELD_LIBRARY.chip, required: false },
   ],
   shopifyTitleFields: ["model", "storage_gb", "wifi_cellular"],
-  shopifyFeatureFields: ["model", "screen_size", "storage_gb", "color", "wifi_cellular", "battery_percentage", "condition", "warranty_months", "apple_pencil_support"],
+  shopifyFeatureFields: [
+    "model", "screen_size", "storage_gb", "color", "wifi_cellular", "battery_percentage", "condition", "warranty_months", "apple_pencil_support",
+    "screen_type", "screen_resolution", "chip", "battery_info", "weight_grams", "dimensions_mm", "connector_type", "water_resistance",
+  ],
   marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months", "cosmetic_highlight"],
   marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "wifi_cellular", "apple_pencil_support", "cosmetic_highlight", "cosmetic_notes", "accessories", "box_included"],
   marktplaatsAttributes: [
@@ -192,10 +236,20 @@ const macbook: ProductTemplate = {
       "sell_price",
       "new_price",
       "manufacturer_name",
+      "screen_type",
+      "screen_resolution",
+      "battery_info",
+      "weight_grams",
+      "dimensions_mm",
+      "connector_type",
+      "ram_options",
     ),
   ],
   shopifyTitleFields: ["model", "screen_size", "chip", "ram_gb", "storage_gb"],
-  shopifyFeatureFields: ["model", "ram_gb", "storage_gb", "color", "chip", "battery_percentage", "condition", "warranty_months", "keyboard_layout", "cycle_count"],
+  shopifyFeatureFields: [
+    "model", "ram_gb", "storage_gb", "color", "chip", "battery_percentage", "condition", "warranty_months", "keyboard_layout", "cycle_count",
+    "screen_type", "screen_resolution", "battery_info", "weight_grams", "dimensions_mm", "connector_type", "ram_options",
+  ],
   // Advertentietitel: "MacBook Air M1 16GB 256GB grijs / 88% batt / zeer net / garantie"
   // — compact gehouden omdat Marktplaats max 60 tekens toelaat. RAM staat er
   // altijd bij (expliciete wens: RAM is voor een MacBook net zo bepalend als
@@ -231,10 +285,19 @@ const imac: ProductTemplate = {
       "sell_price",
       "new_price",
       "manufacturer_name",
+      "screen_type",
+      "screen_resolution",
+      "weight_grams",
+      "dimensions_mm",
+      "connector_type",
+      "ram_options",
     ),
   ],
   shopifyTitleFields: ["model", "screen_size", "chip", "ram_gb", "storage_gb"],
-  shopifyFeatureFields: ["model", "ram_gb", "storage_gb", "color", "chip", "condition", "warranty_months", "keyboard_included", "mouse_included"],
+  shopifyFeatureFields: [
+    "model", "ram_gb", "storage_gb", "color", "chip", "condition", "warranty_months", "keyboard_included", "mouse_included",
+    "screen_type", "screen_resolution", "weight_grams", "dimensions_mm", "connector_type", "ram_options",
+  ],
   marktplaatsTitleExtraFields: ["warranty_months", "cosmetic_highlight"],
   marktplaatsDescriptionFields: ["warranty_months", "condition", "keyboard_included", "mouse_included", "cosmetic_highlight", "cosmetic_notes"],
   marktplaatsAttributes: ["condition", "ram_gb", "storage_gb", "color", "chip", "manufacturer_name"],
@@ -259,10 +322,14 @@ const macmini: ProductTemplate = {
       "sell_price",
       "new_price",
       "manufacturer_name",
+      "weight_grams",
+      "dimensions_mm",
+      "connector_type",
+      "ram_options",
     ),
   ],
   shopifyTitleFields: ["model", "chip", "ram_gb", "storage_gb"],
-  shopifyFeatureFields: ["model", "ram_gb", "storage_gb", "chip", "condition", "warranty_months"],
+  shopifyFeatureFields: ["model", "ram_gb", "storage_gb", "chip", "condition", "warranty_months", "weight_grams", "dimensions_mm", "connector_type", "ram_options"],
   marktplaatsTitleExtraFields: ["warranty_months", "cosmetic_highlight"],
   marktplaatsDescriptionFields: ["warranty_months", "condition", "cosmetic_highlight", "accessories", "cosmetic_notes"],
   marktplaatsAttributes: ["condition", "ram_gb", "storage_gb", "chip", "manufacturer_name"],
@@ -271,7 +338,8 @@ const macmini: ProductTemplate = {
 const applewatch: ProductTemplate = {
   productType: "Apple Watch",
   fields: [
-    ...fields("watch_series", "watch_case_size"),
+    withOptions("watch_series", WATCH_SERIES_OPTIONS),
+    ...fields("watch_case_size"),
     withOptions("color", APPLE_WATCH_COLOR_OPTIONS),
     ...fields(
       "watch_material",
@@ -288,10 +356,18 @@ const applewatch: ProductTemplate = {
       "subscription",
       "simlock",
       "manufacturer_name",
+      "screen_type",
+      "battery_info",
+      "weight_grams",
+      "water_resistance",
     ),
+    { ...FIELD_LIBRARY.chip, required: false },
   ],
   shopifyTitleFields: ["watch_series", "watch_case_size", "watch_connectivity"],
-  shopifyFeatureFields: ["watch_series", "watch_case_size", "color", "watch_material", "watch_connectivity", "watch_band", "battery_percentage", "condition", "warranty_months"],
+  shopifyFeatureFields: [
+    "watch_series", "watch_case_size", "color", "watch_material", "watch_connectivity", "watch_band", "battery_percentage", "condition", "warranty_months",
+    "screen_type", "chip", "battery_info", "weight_grams", "water_resistance",
+  ],
   marktplaatsTitleExtraFields: ["battery_percentage", "warranty_months", "cosmetic_highlight"],
   marktplaatsDescriptionFields: ["battery_percentage", "warranty_months", "condition", "watch_band", "cosmetic_highlight", "accessories", "cosmetic_notes"],
   marktplaatsAttributes: [

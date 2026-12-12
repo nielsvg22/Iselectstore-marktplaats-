@@ -2,6 +2,7 @@ import "@shopify/ui-extensions/preact";
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { validateQuickProductData } from "../../../lib/templates/quickProduct";
+import { applyModelAutofill } from "../../../lib/templates/modelSpecs";
 import { ProductForm } from "../../shared/ProductForm.jsx";
 import {
   callBackend,
@@ -138,7 +139,7 @@ function ProductEditBlock() {
   }
 
   function handleValueChange(key, value) {
-    setValues((prev) => ({ ...prev, [key]: value }));
+    setValues((prev) => applyModelAutofill(productType, key, value, { ...prev, [key]: value }));
     setSavedMessage("");
     setIssues((prev) => {
       if (!prev[key]) return prev;
