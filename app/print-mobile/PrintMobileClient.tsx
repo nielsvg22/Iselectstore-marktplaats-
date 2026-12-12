@@ -58,7 +58,7 @@ export function PrintMobileClient() {
   const [pushStatus, setPushStatus] = useState<"idle" | "enabling" | "enabled" | "error">("idle");
   const [invoiceJob, setInvoiceJob] = useState<Job | null>(null);
   const [labelJob, setLabelJob] = useState<Job | null>(null);
-  const [testStatus, setTestStatus] = useState<"idle" | "sending" | "error">("idle");
+  const [testStatus, setTestStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [testError, setTestError] = useState<string | null>(null);
   const lastInvoiceId = useRef<number | null>(null);
   const lastLabelId = useRef<number | null>(null);
@@ -170,7 +170,8 @@ export function PrintMobileClient() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Onbekende fout.");
-      setTestStatus("idle");
+      setTestStatus("sent");
+      await refresh(password);
     } catch (err) {
       setTestStatus("error");
       setTestError(err instanceof Error ? err.message : String(err));
@@ -229,6 +230,11 @@ export function PrintMobileClient() {
         >
           {testStatus === "sending" ? "Bezig..." : "Stuur testbestelling"}
         </button>
+        {testStatus === "sent" && (
+          <div style={{ background: "#ecfdf3", color: "#15803d", padding: 10, borderRadius: 8, fontSize: 13.5, marginTop: 8 }}>
+            Verstuurd — factuur en label verschijnen hieronder, en er zou nu een pushmelding moeten komen.
+          </div>
+        )}
         {testStatus === "error" && <p style={{ color: "#dc2626", fontSize: 13 }}>{testError}</p>}
       </div>
 
