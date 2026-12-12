@@ -124,6 +124,26 @@ function resolveAttributes(
       } else {
         value = raw;
       }
+      // GoedGeplaatst rejects the WHOLE ad (HTTP 400) on a single value
+      // outside a LIST attribute's own enum — confirmed live for "type" with
+      // a real "iPhone 17" (a real, released model GoedGeplaatst's own
+      // category 1737 enum has simply never added — every Pro/Air/e variant
+      // is there, the plain numbered model isn't). Rather than let a single
+      // unmapped-but-real value block the whole ad from ever syncing, fall
+      // back to the enum's own catch-all ("Overige typen"/"Overige
+      // modellen", confirmed present wherever this happens) the same way a
+      // human lister already does for exactly this case — never send the
+      // raw value if it isn't actually a member of the enum.
+      if (typeof value === "string" && attr.values && attr.values.length > 0) {
+        const allowed = attr.values.map((o) => (typeof o === "string" ? o : o.value));
+        const match = allowed.find((a) => a.toLowerCase() === (value as string).toLowerCase());
+        if (match) {
+          value = match;
+        } else {
+          const fallback = allowed.find((a) => a === "Overige typen" || a === "Overige modellen");
+          value = fallback ?? null;
+        }
+      }
       source = manualKeys.has(attr.key) ? "manual" : "shopify";
     }
 
