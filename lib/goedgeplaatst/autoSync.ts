@@ -3,7 +3,7 @@ import { shopifyBodyHtmlToText } from "../marktplaats/descriptionGenerator";
 import type { ShopifyListingData } from "../shopify/client";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
-import { createConceptAd, publishAdToMarktplaats, syncConceptTitle, syncOnlineMarktplaatsCover, syncPublishedAdCondition } from "./service";
+import { createConceptAd, publishAdToMarktplaats, syncConceptPrice, syncConceptTitle, syncOnlineMarktplaatsCover, syncPublishedAdCondition } from "./service";
 import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
 
@@ -106,6 +106,7 @@ export async function autoSyncGoedgeplaatstListing({ product, structuredFields }
     );
     if (condition) await syncPublishedAdCondition(String(product.id), condition, Date.parse(product.updated_at ?? "") || 0);
     await syncConceptTitle(product);
+    await syncConceptPrice(product);
   }).catch((error: unknown) =>
     logGoedgeplaatstSync({
       linkKey: `shopify:${product.id}`,

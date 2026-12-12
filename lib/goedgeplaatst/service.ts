@@ -255,7 +255,11 @@ function existingAdAttributes(ad: GoedgeplaatstAd) {
   })) ?? [];
 }
 
-async function updateExistingAd(ad: GoedgeplaatstAd, userId: number, patch: { title?: string; attributes?: ReturnType<typeof existingAdAttributes> }) {
+async function updateExistingAd(
+  ad: GoedgeplaatstAd,
+  userId: number,
+  patch: { title?: string; attributes?: ReturnType<typeof existingAdAttributes>; price?: { model: string; price: number } }
+) {
   if (!ad.price) throw new GoedgeplaatstConfigError("GoedGeplaatst gaf de bestaande advertentieprijs niet terug.");
   const { model, price, minimumBid, shippingCosts, retailPrice } = ad.price;
   await goedgeplaatstRequest("PUT", `ads/${ad.adId}`, {
@@ -381,6 +385,62 @@ export async function syncConceptTitle(product: { id: number; title: string; cre
   }
 }
 
+
+// Remember the most recently confirmed price (in cents) for active webhook
+// traffic, same caching shape as confirmedConceptTitles above.
+const confirmedConceptPrices = new Map<number, { cents: number; updatedAt: number }>();
+
+/**
+ * Mirrors syncConceptTitle exactly, but for price: a Shopify price edit
+ * (e.g. Twan adjusting a listing's price) previously never reached
+ * GoedGeplaatst at all — only the title did — so an already-synced ad kept
+ * showing its original price forever, even after the real price changed.
+ */
+export async function syncConceptPrice(product: { id: number; variants: { price: string }[]; created_at?: string; updated_at?: string; status?: string }): Promise<void> {
+  if (product.status !== "active") return;
+  if (!isNewEnoughForPlacement(product.created_at)) return;
+
+  const config = getGoedgeplaatstConfig();
+  if (isGoedgeplaatstMockMode() || !config.userId) return;
+
+  const priceEuros = Number(product.variants?.[0]?.price);
+  if (!Number.isFinite(priceEuros) || priceEuros <= 0) return;
+  const cents = Math.round(priceEuros * 100);
+
+  const linkKey = `shopify:${product.id}`;
+  const link = await getExistingLink(linkKey, config.environment);
+  const adId = Number(link?.goedgeplaatst_ad_id);
+  if (!link || link.mock || link.concept_status !== "concept" || !Number.isSafeInteger(adId) || adId <= 0) return;
+
+  const updatedAt = Date.parse(product.updated_at ?? "") || 0;
+  const cached = confirmedConceptPrices.get(adId);
+  if (cached && updatedAt < cached.updatedAt) return;
+
+  if (cached?.cents !== cents) {
+    const ads = await goedgeplaatstRequest<GoedgeplaatstAd[]>("GET", `ads/?adId=${adId}&userId=${config.userId}`);
+    const ad = ads.find((candidate) => candidate.adId === adId);
+    if (!ad || ad.status !== "concept") return;
+    if (ad.price?.price !== cents) {
+      await updateExistingAd(ad, config.userId, { price: { model: ad.price?.model ?? "fixed", price: cents } });
+      await logGoedgeplaatstSync({
+        linkKey,
+        shopifyProductId: String(product.id),
+        goedgeplaatstAdId: adId,
+        action: "sync_concept_price",
+        apiOperation: "PUT /ads/",
+        result: "ok",
+        message: `€${priceEuros.toFixed(2)}`,
+      });
+    }
+  }
+
+  confirmedConceptPrices.delete(adId);
+  confirmedConceptPrices.set(adId, { cents, updatedAt });
+  if (confirmedConceptPrices.size > 500) {
+    const oldest = confirmedConceptPrices.keys().next().value;
+    if (oldest !== undefined) confirmedConceptPrices.delete(oldest);
+  }
+}
 
 /**
  * Creates a GoedGeplaatst concept advertisement (POST /ads/, status=concept
