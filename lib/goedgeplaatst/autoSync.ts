@@ -1,11 +1,12 @@
 import { resolveListingCondition } from "../marktplaats/conditionMap";
 import { shopifyBodyHtmlToText } from "../marktplaats/descriptionGenerator";
-import type { ShopifyListingData } from "../shopify/client";
+import { getShopifyListingData, type ShopifyListingData } from "../shopify/client";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
 import { createConceptAd, publishAdToMarktplaats, syncConceptPrice, syncConceptTitle, syncOnlineMarktplaatsCover, syncPublishedAdCondition } from "./service";
 import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
+import { query } from "../db";
 
 // Per-product mutex: Shopify commonly fires products/create AND
 // products/update (or several products/update) within the same second for
@@ -116,6 +117,47 @@ export async function autoSyncGoedgeplaatstListing({ product, structuredFields }
       message: error instanceof Error ? error.message : String(error),
     })
   );
+}
+
+/**
+ * Safety net for syncConceptTitle/syncConceptPrice: both only ever run as a
+ * side effect of a products/update webhook, best-effort and un-retried — a
+ * webhook delivery that never arrives, or that crashes before reaching that
+ * code (e.g. during a Shopify API rate-limit storm elsewhere in the same
+ * handler), leaves the live ad silently stuck on a stale title/price
+ * forever, with nothing else ever re-visiting it (confirmed live: a title
+ * correction made during one such storm never reached GoedGeplaatst).
+ * Re-checks every production/non-mock concept link against the product's
+ * CURRENT Shopify data — cheap in the steady state, since syncConceptTitle/
+ * Price's own in-memory cache skips the GoedGeplaatst GET entirely once a
+ * value is confirmed unchanged; only real drift costs a real API call.
+ */
+export async function reconcileGoedgeplaatstListings(): Promise<{ checked: number; errors: number }> {
+  if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return { checked: 0, errors: 0 };
+  const config = getGoedgeplaatstConfig();
+  const rows = await query<{ shopify_product_id: string }>(
+    `SELECT shopify_product_id FROM goedgeplaatst_product_link
+      WHERE environment = $1 AND mock = false AND concept_status = 'concept' AND shopify_product_id IS NOT NULL`,
+    [config.environment]
+  );
+
+  let errors = 0;
+  for (const { shopify_product_id: productId } of rows) {
+    try {
+      const listingData = await getShopifyListingData(productId);
+      await autoSyncGoedgeplaatstListing(listingData);
+    } catch (error) {
+      errors++;
+      await logGoedgeplaatstSync({
+        linkKey: `shopify:${productId}`,
+        shopifyProductId: productId,
+        action: "reconcile_listing_error",
+        result: "error",
+        message: error instanceof Error ? error.message : String(error),
+      }).catch(() => {});
+    }
+  }
+  return { checked: rows.length, errors };
 }
 
 async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, options?: AutoSyncOptions): Promise<void> {

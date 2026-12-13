@@ -126,6 +126,28 @@ function startSoldImageScheduler(serverPort) {
   setInterval(run, 60_000);
 }
 
+function startGoedgeplaatstReconcileScheduler(serverPort) {
+  const secret = process.env.CRON_SECRET || process.env.ADMIN_PANEL_PASSWORD;
+  if (!secret) return;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const response = await fetch(`http://127.0.0.1:${serverPort}/api/cron/goedgeplaatst-reconcile`, {
+        headers: { authorization: `Bearer ${secret}` },
+      });
+      if (!response.ok) console.error("[goedgeplaatst-reconcile] scheduler HTTP", response.status);
+    } catch (error) {
+      console.error("[goedgeplaatst-reconcile] scheduler failed:", error.message);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(run, 20_000);
+  setInterval(run, 600_000);
+}
+
 function startInvoiceScheduler(serverPort) {
   const secret = process.env.CRON_SECRET;
   if (process.env.INVOICE_MODE !== "margin-only" || !secret) return;
@@ -212,6 +234,7 @@ app
       console.log(`> Ready on http://${hostname}:${port}`);
       startWoocommerceScheduler(port);
       startSoldImageScheduler(port);
+      startGoedgeplaatstReconcileScheduler(port);
       startInvoiceScheduler(port);
       startAutomaticPostnlScheduler(port);
     });
