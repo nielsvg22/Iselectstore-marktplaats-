@@ -11,7 +11,20 @@ export function PrintDocumentClient() {
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
   const [imageFailed, setImageFailed] = useState(false);
   const autoPrintRequested = useRef(false);
+  const imageRef = useRef<HTMLImageElement>(null);
   const imageUrl = pdfUrl && isLabel ? `${pdfUrl}${pdfUrl.includes("?") ? "&" : "?"}format=label-image` : null;
+  function handleLabelImage(image: HTMLImageElement) {
+    if (!image.complete) return;
+    if (!image.naturalWidth) {
+      setImageFailed(true);
+      return;
+    }
+    setDimensions({
+      width: Math.round(image.naturalWidth * 25.4 / 200),
+      height: Math.round(image.naturalHeight * 25.4 / 200),
+    });
+  }
+
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
@@ -28,6 +41,10 @@ export function PrintDocumentClient() {
     }, 1000);
     return () => clearTimeout(timeout);
   }, [pdfUrl, isLabel]);
+
+  useEffect(() => {
+    if (imageRef.current) handleLabelImage(imageRef.current);
+  }, [imageUrl]);
 
   useEffect(() => {
     if (!isLabel || !dimensions) return;
@@ -75,14 +92,12 @@ export function PrintDocumentClient() {
           `}</style>}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
+            ref={imageRef}
             className="print-label"
             src={imageUrl}
             alt={title}
             style={{ display: imageFailed ? "none" : "block", maxWidth: "100%", maxHeight: "90vh", alignSelf: "center", objectFit: "contain" }}
-            onLoad={({ currentTarget }) => setDimensions({
-              width: Math.round(currentTarget.naturalWidth * 25.4 / 200),
-              height: Math.round(currentTarget.naturalHeight * 25.4 / 200),
-            })}
+            onLoad={({ currentTarget }) => handleLabelImage(currentTarget)}
             onError={() => setImageFailed(true)}
           />
           {imageFailed && <p className="print-preview-error"><a href={pdfUrl}>Open label als PDF</a></p>}
