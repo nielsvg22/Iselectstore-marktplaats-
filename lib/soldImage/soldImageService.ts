@@ -5,7 +5,7 @@
 // stay idempotent.
 import { getProduct, getProductIdsWithStock, addProductImage, setImagePosition, deleteProductImage } from "../shopify/client";
 import { getSoldImageSettings } from "./settingsService";
-import { getDueStates, getDueMarketplaceImageUpdates, finishMarketplaceImageUpdate, getSoldImageState, markApplied, markError, markRestored, claimForApply, claimForRestore, markRestoring, getProductsWithSoldImages, deferSoldImageRestore, cancelSoldImageRestore } from "./stateService";
+import { getDueStates, getDueMarketplaceImageUpdates, finishMarketplaceImageUpdate, getSoldImageState, markApplied, markError, markRestored, claimForApply, claimForRestore, markRestoring, getProductsWithSoldImages, deferSoldImageRestore, cancelSoldImageRestore, reclaimStaleClaims } from "./stateService";
 import { isBackInStock, isSoldOut } from "./detectSoldOut";
 import { applySoldOverlay } from "./overlay";
 import { logSync } from "../logging";
@@ -122,6 +122,18 @@ export function runDueSoldImageJobs() {
 
 async function processDueSoldImageJobs(): Promise<{ processed: number; errors: number }> {
   let errors = 0;
+  try {
+    const reclaimed = await reclaimStaleClaims();
+    for (const productId of reclaimed.applying) {
+      await logSync({ shopifyProductId: productId, action: "sold_image_reclaimed", message: "vastgelopen in 'applying' — teruggezet naar pending" });
+    }
+    for (const productId of reclaimed.restoring) {
+      await logSync({ shopifyProductId: productId, action: "sold_image_reclaimed", message: "vastgelopen in 'restoring_now' — teruggezet naar restoring" });
+    }
+  } catch (error) {
+    errors++;
+    console.error("[sold-images] stale claim reclaim failed", error);
+  }
   try {
     const candidates = await getProductsWithSoldImages();
     for (let index = 0; index < candidates.length; index += 100) {

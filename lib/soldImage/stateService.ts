@@ -109,6 +109,34 @@ export async function claimForApply(shopifyProductId: string): Promise<boolean> 
   return rows.length > 0;
 }
 
+/**
+ * A row claimed into 'applying'/'restoring_now' but never resolved (the
+ * process died mid-flight — a deploy restart, an uncaught crash) is stuck
+ * forever: getDueStates() only selects 'pending'/'restoring', so nothing
+ * ever picks it up again. Falls back to the pre-claim status once a claim
+ * is older than this, so the next cron run retries it instead. 5 minutes
+ * is generous — a normal apply/restore finishes in under 2 seconds.
+ */
+const STALE_CLAIM_MINUTES = 5;
+
+export async function reclaimStaleClaims(): Promise<{ applying: string[]; restoring: string[] }> {
+  const applying = await query<{ shopify_product_id: string }>(
+    `UPDATE sold_image_state SET status = 'pending', apply_after = now(),
+       last_error = 'Vastgelopen verwerking (opnieuw geprobeerd)', updated_at = now()
+     WHERE status = 'applying' AND updated_at < now() - make_interval(mins => $1)
+     RETURNING shopify_product_id`,
+    [STALE_CLAIM_MINUTES]
+  );
+  const restoring = await query<{ shopify_product_id: string }>(
+    `UPDATE sold_image_state SET status = 'restoring', apply_after = now(),
+       last_error = 'Vastgelopen verwerking (opnieuw geprobeerd)', updated_at = now()
+     WHERE status = 'restoring_now' AND updated_at < now() - make_interval(mins => $1)
+     RETURNING shopify_product_id`,
+    [STALE_CLAIM_MINUTES]
+  );
+  return { applying: applying.map((r) => r.shopify_product_id), restoring: restoring.map((r) => r.shopify_product_id) };
+}
+
 /** Same race protection as claimForApply, for the restore path ('restoring' -> 'restoring_now'). */
 export async function claimForRestore(shopifyProductId: string): Promise<boolean> {
   const rows = await query<{ shopify_product_id: string }>(

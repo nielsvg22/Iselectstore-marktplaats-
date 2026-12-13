@@ -64,6 +64,13 @@ uur later. Wil je fijnmazigere vertraging, is een Vercel Pro-abonnement
   is gegenereerd én geüpload. Iedere fout ervoor resulteert in status
   `error` met de foutmelding gelogd — de bestaande foto's blijven exact
   zoals ze waren.
+- **Vastgelopen verwerking herstelt zichzelf**: als het proces middenin een
+  apply/restore afbreekt (bijv. een deploy/herstart precies op dat moment),
+  blijft de rij hangen in een tussenstatus (`applying`/`restoring_now`) die
+  normaal gesproken nooit meer wordt opgepikt. Elke cron-run zet zo'n rij,
+  als die ouder dan 5 minuten is, automatisch terug naar `pending`/
+  `restoring` zodat hij opnieuw wordt geprobeerd (`reclaimStaleClaims` in
+  `stateService.ts`) — logt als `sold_image_reclaimed`.
 
 ## Instellingen
 
@@ -83,8 +90,9 @@ uur later. Wil je fijnmazigere vertraging, is een Vercel Pro-abonnement
 Elke stap logt naar de bestaande `marktplaats_sync_log`-tabel met
 `shopify_product_id` en een van deze `action`-waarden: `sold_image_scheduled`,
 `sold_image_restore_scheduled`, `sold_image_applied`, `sold_image_restored`,
-`sold_image_skipped`, `sold_image_error` — inclusief foutmelding in `message`
-bij een fout.
+`sold_image_skipped`, `sold_image_error`, `sold_image_reclaimed` (vastgelopen
+verwerking automatisch teruggezet) — inclusief foutmelding in `message` bij
+een fout.
 
 ## Eenmalige installatie
 
