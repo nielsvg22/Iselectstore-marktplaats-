@@ -46,7 +46,7 @@ export function readDescriptionNumbers(html: string | null): Record<string, stri
 export function generateMarktplaatsDescription(
   _template: ProductTemplate,
   data: Record<string, string>,
-  shopifyTitle: string,
+  _shopifyTitle: string,
   shopifyBodyHtml: string | null,
   customDescription?: string
 ): string {
@@ -55,10 +55,18 @@ export function generateMarktplaatsDescription(
   if (!plain && manual) return manual;
 
   // Expliciete wens (2026-12-08): "Vaste prijs! Lager bieden heeft geen zin."
-  // moet de allereerste zin van de hele advertentie zijn, vóór zelfs de
-  // titelregel — niet pas onderaan in standardMarktplaatsFooter() zoals
-  // voorheen (die regel staat daarom niet meer dubbel in de footer).
-  const sections: string[] = ["<b>Vaste prijs!</b> Lager bieden heeft geen zin.", "", shopifyTitle, ""];
+  // moet de allereerste zin van de hele advertentie zijn — niet pas onderaan
+  // in standardMarktplaatsFooter() zoals voorheen (die regel staat daarom
+  // niet meer dubbel in de footer).
+  //
+  // De titel stond hier voorheen ook nog eens letterlijk herhaald
+  // (shopifyTitle) — verwijderd per expliciete wens (2026-12-13): die kopie
+  // wordt alleen bij het aanmaken van de advertentie geschreven en nooit
+  // meer bijgewerkt als de Shopify-titel later verandert (alleen het losse
+  // titelveld van de advertentie wordt gesynct, niet de omschrijving), dus
+  // raakte hij stelselmatig verouderd — bevestigd live toen een "(kopie)"-
+  // titel zo permanent in de omschrijving bleef staan na een titelcorrectie.
+  const sections: string[] = ["<b>Vaste prijs!</b> Lager bieden heeft geen zin.", ""];
 
   const cosmetic = removeInternalCorrectionNotices(data.cosmetic_notes ?? "");
   if (cosmetic && !/(?:cosmetische staat|kras|deuk|gebruiksspor|gebruikte staat|licht gebruikt)/i.test(plain)) {
