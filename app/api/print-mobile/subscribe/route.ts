@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { printSessionCookie, validPrintToken } from "@/lib/printMobile/access";
 import { checkAdminPassword } from "@/lib/adminAuth";
 import { saveSubscription } from "@/lib/printMobile/push";
 
@@ -10,7 +11,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   const authError = checkAdminPassword(req);
-  if (authError) return authError;
+  if (authError && !validPrintToken(req.cookies.get(printSessionCookie)?.value, "session")) return authError;
 
   const body = await req.json().catch(() => ({}));
   const endpoint = typeof body.endpoint === "string" ? body.endpoint : "";

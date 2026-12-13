@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { printSessionCookie, validPrintToken } from "@/lib/printMobile/access";
 import { checkAdminPassword } from "@/lib/adminAuth";
 import { getLatestMobilePrintJobs, MobilePrintJob } from "@/lib/printMobile/queue";
 
@@ -11,8 +12,8 @@ function toJobView(job: MobilePrintJob | null) {
 
 export async function GET(req: NextRequest) {
   const authError = checkAdminPassword(req);
-  if (authError) return authError;
+  if (authError && !validPrintToken(req.cookies.get(printSessionCookie)?.value, "session")) return authError;
 
-  const { invoice, label } = await getLatestMobilePrintJobs();
+  const { invoice, label } = await getLatestMobilePrintJobs(!!authError);
   return NextResponse.json({ invoice: toJobView(invoice), label: toJobView(label) });
 }

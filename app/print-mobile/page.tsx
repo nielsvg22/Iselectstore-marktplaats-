@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { printSessionCookie, validPrintToken } from "@/lib/printMobile/access";
 import { PrintMobileClient } from "./PrintMobileClient";
 
 export const dynamic = "force-dynamic";
@@ -12,5 +14,8 @@ export const metadata = {
 };
 
 export default function PrintMobilePage() {
+  if (!validPrintToken(cookies().get(printSessionCookie)?.value, "session")) {
+    return <main style={{ padding: 24 }}><h1>PostNL-print (test)</h1><p>Open je persoonlijke printlink om verder te gaan.</p></main>;
+  }
   return <PrintMobileClient />;
 }

@@ -9,8 +9,6 @@ interface Job {
   pdfUrl: string;
 }
 
-const PASSWORD_KEY = "printMobilePassword";
-
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -18,7 +16,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
 }
 
-function PrintableDocument({ title, job, password }: { title: string; job: Job; password: string }) {
+function PrintableDocument({ title, job }: { title: string; job: Job }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   return (
@@ -26,7 +24,7 @@ function PrintableDocument({ title, job, password }: { title: string; job: Job; 
       <div style={{ fontWeight: 600, marginBottom: 8 }}>{title}: {job.orderNumber}</div>
       <iframe
         ref={iframeRef}
-        src={`${job.pdfUrl}?password=${encodeURIComponent(password)}`}
+        src={job.pdfUrl}
         style={{ width: "100%", height: 400, border: "1px solid #e5e7eb", borderRadius: 8 }}
         title={title}
       />
@@ -40,15 +38,12 @@ function PrintableDocument({ title, job, password }: { title: string; job: Job; 
   );
 }
 
-function labelPrintUrl(job: Job, password: string) {
-  const pdfUrl = `${job.pdfUrl}?password=${encodeURIComponent(password)}`;
+function labelPrintUrl(job: Job) {
+  const pdfUrl = job.pdfUrl;
   return `/print-mobile/print?${new URLSearchParams({ pdfUrl, title: "PostNL-label", label: "1" })}`;
 }
 
 export function PrintMobileClient() {
-  const [password, setPassword] = useState<string | null>(null);
-  const [passwordInput, setPasswordInput] = useState("");
-  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [pushStatus, setPushStatus] = useState<"idle" | "enabling" | "enabled" | "error">("idle");
   const [invoiceJob, setInvoiceJob] = useState<Job | null>(null);
   const [labelJob, setLabelJob] = useState<Job | null>(null);
@@ -59,26 +54,9 @@ export function PrintMobileClient() {
   const hasLoadedQueue = useRef(false);
   const openingLabel = useRef(false);
 
-  useEffect(() => {
-    const stored = typeof window !== "undefined" ? window.localStorage.getItem(PASSWORD_KEY) : null;
-    if (stored) setPassword(stored);
-  }, []);
-
-  async function checkPassword() {
-    setPasswordError(null);
+  async function refresh() {
     try {
-      const res = await fetch("/api/print-mobile/pending", { headers: { "x-admin-password": passwordInput } });
-      if (!res.ok) throw new Error("Onjuist wachtwoord.");
-      window.localStorage.setItem(PASSWORD_KEY, passwordInput);
-      setPassword(passwordInput);
-    } catch (err) {
-      setPasswordError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function refresh(pw: string) {
-    try {
-      const res = await fetch("/api/print-mobile/pending", { headers: { "x-admin-password": pw } });
+      const res = await fetch("/api/print-mobile/pending");
       if (!res.ok) return;
       const data = await res.json();
       if (data.invoice && data.invoice.id !== lastInvoiceId.current) {
@@ -93,7 +71,7 @@ export function PrintMobileClient() {
         }
         if (shouldOpen && document.visibilityState === "visible") {
           openingLabel.current = true;
-          window.location.assign(labelPrintUrl(data.label, pw));
+          window.location.assign(labelPrintUrl(data.label));
         }
       }
       hasLoadedQueue.current = true;
@@ -105,9 +83,8 @@ export function PrintMobileClient() {
   // Polling fallback (works while this tab is open) — the service worker's
   // push notification is what wakes this up when closed/locked.
   useEffect(() => {
-    if (!password) return;
     let cancelled = false;
-    const tick = () => { if (!cancelled) refresh(password); };
+    const tick = () => { if (!cancelled) refresh(); };
     tick();
     const interval = setInterval(tick, 5000);
     const onVisible = () => { if (document.visibilityState === "visible") tick(); };
@@ -125,23 +102,22 @@ export function PrintMobileClient() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [password]);
+  }, []);
 
   // Service worker registration + "label-ready" message (fired when the
   // user taps the push notification) — re-check immediately instead of
   // waiting for the next poll tick.
   useEffect(() => {
-    if (!password || !("serviceWorker" in navigator)) return;
+    if (!("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("/print-mobile-sw.js").catch(() => {});
     function onMessage(event: MessageEvent) {
-      if (event.data?.type === "label-ready") refresh(password!);
+      if (event.data?.type === "label-ready") refresh();
     }
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
-  }, [password]);
+  }, []);
 
   async function enablePush() {
-    if (!password) return;
     setPushStatus("enabling");
     try {
       if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
@@ -164,7 +140,7 @@ export function PrintMobileClient() {
 
       await fetch("/api/print-mobile/subscribe", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-admin-password": password },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(subscription.toJSON()),
       });
 
@@ -176,18 +152,16 @@ export function PrintMobileClient() {
   }
 
   async function sendTest() {
-    if (!password) return;
     setTestStatus("sending");
     setTestError(null);
     try {
       const res = await fetch("/api/print-mobile/trigger-sandbox-test", {
         method: "POST",
-        headers: { "x-admin-password": password },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Onbekende fout.");
       setTestStatus("sent");
-      await refresh(password);
+      await refresh();
       if (!openingLabel.current && data.labelUrl) {
         openingLabel.current = true;
         window.location.assign(data.labelUrl);
@@ -198,28 +172,6 @@ export function PrintMobileClient() {
     }
   }
 
-  if (!password) {
-    return (
-      <main style={{ maxWidth: 420, margin: "60px auto", padding: "0 20px", fontFamily: "sans-serif" }}>
-        <h1 style={{ fontSize: 20 }}>PostNL-print (test)</h1>
-        <p style={{ color: "#6b7280", fontSize: 14 }}>Vul het beheerwachtwoord in.</p>
-        <input
-          type="password"
-          value={passwordInput}
-          onChange={(e) => setPasswordInput(e.target.value)}
-          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #d1d5db", marginBottom: 8 }}
-          onKeyDown={(e) => { if (e.key === "Enter") checkPassword(); }}
-        />
-        <button
-          onClick={checkPassword}
-          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "none", background: "#f9858b", color: "#1f3049", fontWeight: 700 }}
-        >
-          Doorgaan
-        </button>
-        {passwordError && <p style={{ color: "#dc2626", fontSize: 13 }}>{passwordError}</p>}
-      </main>
-    );
-  }
 
   return (
     <main style={{ maxWidth: 480, margin: "0 auto", padding: "24px 20px", fontFamily: "sans-serif" }}>
@@ -258,9 +210,9 @@ export function PrintMobileClient() {
         {testStatus === "error" && <p style={{ color: "#dc2626", fontSize: 13 }}>{testError}</p>}
       </div>
 
-      {invoiceJob && <PrintableDocument title="Factuur (normale printer)" job={invoiceJob} password={password} />}
+      {invoiceJob && <PrintableDocument title="Factuur (normale printer)" job={invoiceJob} />}
       {labelJob && (
-        <p>PostNL-label: {labelJob.orderNumber} · <a href={labelPrintUrl(labelJob, password)}>Open afdrukscherm</a></p>
+        <p>PostNL-label: {labelJob.orderNumber} · <a href={labelPrintUrl(labelJob)}>Open afdrukscherm</a></p>
       )}
     </main>
   );

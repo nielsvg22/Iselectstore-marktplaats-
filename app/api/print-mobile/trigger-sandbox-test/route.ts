@@ -6,6 +6,7 @@
 // matching Twan's real setup of a normal printer for the invoice and a
 // label printer for the shipping label.
 import { NextRequest, NextResponse } from "next/server";
+import { printSessionCookie, validPrintToken } from "@/lib/printMobile/access";
 import { checkAdminPassword } from "@/lib/adminAuth";
 import { runSandboxTest, getSandboxTestLabelPdf } from "@/lib/postnl/sandboxTest";
 import { buildMarginInvoice } from "@/lib/invoices/pdf";
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const authError = checkAdminPassword(req);
-  if (authError) return authError;
+  if (authError && !validPrintToken(req.cookies.get(printSessionCookie)?.value, "session")) return authError;
 
   const orderNumber = `MOBIEL-TEST-${Date.now().toString().slice(-6)}`;
 
@@ -64,11 +65,6 @@ export async function POST(req: NextRequest) {
     createMobilePrintJob(orderNumber, labelPdf, "label"),
   ]);
 
-  // The admin password here comes straight from the server's own env var —
-  // this request already authenticated as an admin, it's just building the
-  // links the response/push notification will open (see
-  // app/print-mobile/print), not accepting a password from anyone.
-  const adminPassword = process.env.ADMIN_PANEL_PASSWORD || "";
   // req.nextUrl.origin reflects the container's own hostname behind Coolify's
   // proxy (e.g. "https://<container-id>:3000"), not the public domain the
   // phone actually reached — use the forwarded host/proto the proxy sets.
@@ -76,7 +72,7 @@ export async function POST(req: NextRequest) {
   const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
   const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : req.nextUrl.origin;
   const buildPrintUrl = (jobId: number, docTitle: string, label = false) => {
-    const pdfUrl = `${origin}/api/print-mobile/${jobId}/pdf?password=${encodeURIComponent(adminPassword)}`;
+    const pdfUrl = `${origin}/api/print-mobile/${jobId}/pdf`;
     return `${origin}/print-mobile/print?pdfUrl=${encodeURIComponent(pdfUrl)}&title=${encodeURIComponent(docTitle)}${label ? "&label=1" : ""}`;
   };
   const invoiceUrl = buildPrintUrl(invoiceJobId, "Factuur");

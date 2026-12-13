@@ -27,15 +27,15 @@ export async function createMobilePrintJob(orderNumber: string, pdfBytes: Uint8A
 /** Twan prints the invoice on a normal printer and the label on a label
  * printer — two distinct physical outputs, so this returns the latest job
  * of EACH kind rather than a single overall "latest" job. */
-export async function getLatestMobilePrintJobs(): Promise<{ invoice: MobilePrintJob | null; label: MobilePrintJob | null }> {
+export async function getLatestMobilePrintJobs(sandboxOnly = false): Promise<{ invoice: MobilePrintJob | null; label: MobilePrintJob | null }> {
   const [invoiceRows, labelRows] = await Promise.all([
-    query<MobilePrintJob>(`SELECT id, order_number, kind, status, created_at FROM mobile_print_jobs WHERE kind = 'invoice' ORDER BY created_at DESC LIMIT 1`),
-    query<MobilePrintJob>(`SELECT id, order_number, kind, status, created_at FROM mobile_print_jobs WHERE kind = 'label' ORDER BY created_at DESC LIMIT 1`),
+    query<MobilePrintJob>(`SELECT id, order_number, kind, status, created_at FROM mobile_print_jobs WHERE kind = 'invoice' AND (NOT $1::boolean OR order_number ~ '^MOBIEL-TEST-[0-9]+$') ORDER BY created_at DESC LIMIT 1`, [sandboxOnly]),
+    query<MobilePrintJob>(`SELECT id, order_number, kind, status, created_at FROM mobile_print_jobs WHERE kind = 'label' AND (NOT $1::boolean OR order_number ~ '^MOBIEL-TEST-[0-9]+$') ORDER BY created_at DESC LIMIT 1`, [sandboxOnly]),
   ]);
   return { invoice: invoiceRows[0] ?? null, label: labelRows[0] ?? null };
 }
 
-export async function getMobilePrintJobPdf(id: number): Promise<Buffer | null> {
-  const rows = await query<{ pdf_data: Buffer }>(`SELECT pdf_data FROM mobile_print_jobs WHERE id = $1`, [id]);
+export async function getMobilePrintJobPdf(id: number, sandboxOnly = false): Promise<Buffer | null> {
+  const rows = await query<{ pdf_data: Buffer }>(`SELECT pdf_data FROM mobile_print_jobs WHERE id = $1 AND (NOT $2::boolean OR order_number ~ '^MOBIEL-TEST-[0-9]+$')`, [id, sandboxOnly]);
   return rows[0]?.pdf_data ?? null;
 }
