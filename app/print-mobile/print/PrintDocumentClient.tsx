@@ -71,6 +71,7 @@ export function PrintDocumentClient() {
     <main style={{ display: "flex", flexDirection: "column", height: "100vh", fontFamily: "sans-serif" }}>
       <div className="print-controls" style={{ padding: "10px 16px", background: "#1f3049", color: "#fff", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ fontWeight: 600 }}>{title}</span>
+        {isLabel && <a href="/print-mobile" style={{ color: "#fff" }}>Terug naar printwachtrij</a>}
         <button
           onClick={() => isLabel ? window.print() : iframeRef.current?.contentWindow?.print()}
           disabled={isLabel && !dimensions}

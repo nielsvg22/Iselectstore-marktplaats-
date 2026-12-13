@@ -21,17 +21,6 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 function PrintableDocument({ title, job, password }: { title: string; job: Job; password: string }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      try {
-        iframeRef.current?.contentWindow?.print();
-      } catch {
-        // ignore — fall back to the manual button
-      }
-    }, 800);
-    return () => clearTimeout(timeout);
-  }, [job.id]);
-
   return (
     <div style={{ background: "#fff", border: "1px solid #e7e9ec", borderRadius: 12, padding: 16, marginBottom: 16 }}>
       <div style={{ fontWeight: 600, marginBottom: 8 }}>{title}: {job.orderNumber}</div>
@@ -51,6 +40,11 @@ function PrintableDocument({ title, job, password }: { title: string; job: Job; 
   );
 }
 
+function labelPrintUrl(job: Job, password: string) {
+  const pdfUrl = `${job.pdfUrl}?password=${encodeURIComponent(password)}`;
+  return `/print-mobile/print?${new URLSearchParams({ pdfUrl, title: "PostNL-label", label: "1" })}`;
+}
+
 export function PrintMobileClient() {
   const [password, setPassword] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState("");
@@ -62,6 +56,8 @@ export function PrintMobileClient() {
   const [testError, setTestError] = useState<string | null>(null);
   const lastInvoiceId = useRef<number | null>(null);
   const lastLabelId = useRef<number | null>(null);
+  const hasLoadedQueue = useRef(false);
+  const openingLabel = useRef(false);
 
   useEffect(() => {
     const stored = typeof window !== "undefined" ? window.localStorage.getItem(PASSWORD_KEY) : null;
@@ -83,15 +79,24 @@ export function PrintMobileClient() {
   async function refresh(pw: string) {
     try {
       const res = await fetch("/api/print-mobile/pending", { headers: { "x-admin-password": pw } });
+      if (!res.ok) return;
       const data = await res.json();
       if (data.invoice && data.invoice.id !== lastInvoiceId.current) {
         lastInvoiceId.current = data.invoice.id;
         setInvoiceJob(data.invoice);
       }
-      if (data.label && data.label.id !== lastLabelId.current) {
-        lastLabelId.current = data.label.id;
+      if (data.label && (lastLabelId.current === null || data.label.id > lastLabelId.current)) {
         setLabelJob(data.label);
+        const shouldOpen = hasLoadedQueue.current && !openingLabel.current;
+        if (!shouldOpen || document.visibilityState === "visible") {
+          lastLabelId.current = data.label.id;
+        }
+        if (shouldOpen && document.visibilityState === "visible") {
+          openingLabel.current = true;
+          window.location.assign(labelPrintUrl(data.label, pw));
+        }
       }
+      hasLoadedQueue.current = true;
     } catch {
       // ignore, retry on next tick
     }
@@ -105,9 +110,20 @@ export function PrintMobileClient() {
     const tick = () => { if (!cancelled) refresh(password); };
     tick();
     const interval = setInterval(tick, 5000);
+    const onVisible = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", onVisible);
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        openingLabel.current = false;
+        onVisible();
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       cancelled = true;
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, [password]);
 
@@ -161,15 +177,6 @@ export function PrintMobileClient() {
 
   async function sendTest() {
     if (!password) return;
-    // Open both tabs synchronously, inside the click handler, BEFORE the
-    // await below — Safari/Chrome only honor window.open() as "not a
-    // popup" while it's still directly inside the user gesture; opening
-    // them after an awaited fetch gets silently blocked. Each opens blank
-    // now and gets navigated to the real print page once the response
-    // comes back.
-    const invoiceWindow = window.open("", "_blank");
-    const labelWindow = window.open("", "_blank");
-
     setTestStatus("sending");
     setTestError(null);
     try {
@@ -179,13 +186,13 @@ export function PrintMobileClient() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Onbekende fout.");
-      if (invoiceWindow && data.invoiceUrl) invoiceWindow.location.href = data.invoiceUrl;
-      if (labelWindow && data.labelUrl) labelWindow.location.href = data.labelUrl;
       setTestStatus("sent");
       await refresh(password);
+      if (!openingLabel.current && data.labelUrl) {
+        openingLabel.current = true;
+        window.location.assign(data.labelUrl);
+      }
     } catch (err) {
-      invoiceWindow?.close();
-      labelWindow?.close();
       setTestStatus("error");
       setTestError(err instanceof Error ? err.message : String(err));
     }
@@ -252,7 +259,9 @@ export function PrintMobileClient() {
       </div>
 
       {invoiceJob && <PrintableDocument title="Factuur (normale printer)" job={invoiceJob} password={password} />}
-      {labelJob && <PrintableDocument title="PostNL-label (labelprinter)" job={labelJob} password={password} />}
+      {labelJob && (
+        <p>PostNL-label: {labelJob.orderNumber} · <a href={labelPrintUrl(labelJob, password)}>Open afdrukscherm</a></p>
+      )}
     </main>
   );
 }
