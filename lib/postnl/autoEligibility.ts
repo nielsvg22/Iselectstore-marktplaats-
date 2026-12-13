@@ -17,9 +17,15 @@ export function automaticPostnlBlockReason(order: ShipmentOrder, rates: string[]
   if (order.shippingRates.length !== 1 || !rates.includes(order.shippingRates[0])) {
     return "Deze verzendmethode is niet ingesteld voor automatische PostNL-aanmelding.";
   }
-  if (!order.completeLineItems || order.lineItems.length !== 1 ||
-      order.lineItems[0].quantity !== 1 || !order.lineItems[0].requiresShipping || order.lineItems[0].giftCard) {
-    return "Controleer deze bestelling handmatig. Automatisch aanmelden ondersteunt één verzendbaar artikel in één pakket.";
+  // Meerdere artikelen/aantallen passen gewoon samen in één pakket/label —
+  // alleen een regel die niet verzonden hoeft te worden (bijv. een
+  // cadeaubon) blokkeert nog automatische aanmelding. orderValueCents in
+  // shipment.ts telt hiervoor al de hele bestelling (order.subtotal) mee,
+  // niet alleen lineItems[0], dus deze versoepeling vereiste geen wijziging
+  // daar.
+  if (!order.completeLineItems || order.lineItems.length === 0 ||
+      order.lineItems.some((item) => !item.requiresShipping || item.giftCard)) {
+    return "Controleer deze bestelling handmatig. Automatisch aanmelden ondersteunt geen cadeaubonnen of artikelen zonder verzending.";
   }
   if (order.shippingAddress?.countryCode !== "NL" || order.currency !== "EUR") {
     return "Automatische PostNL-aanmelding ondersteunt vooralsnog Nederlandse eurobestellingen.";

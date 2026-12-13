@@ -15,11 +15,21 @@ describe("automatic PostNL eligibility", () => {
     expect(automaticPostnlBlockReason(order, rates)).toBeNull();
   });
 
+  it("accepts multiple line items and quantities — they all fit on one label", () => {
+    expect(automaticPostnlBlockReason({ ...order, lineItems: [{ ...lineItem, quantity: 2 }] }, rates)).toBeNull();
+    expect(automaticPostnlBlockReason(
+      { ...order, lineItems: [lineItem, { ...lineItem, title: "Hoesje" }] },
+      rates
+    )).toBeNull();
+  });
+
   it.each([
     { shippingRates: ["Ophalen"] },
     { shippingRates: ["Aangetekend", "Ophalen"] },
     { fulfillmentStatus: "PARTIALLY_FULFILLED" },
-    { lineItems: [{ ...lineItem, quantity: 2 }] },
+    { lineItems: [{ ...lineItem, giftCard: true }] },
+    { lineItems: [{ ...lineItem, requiresShipping: false }] },
+    { lineItems: [] },
     { financialStatus: "PENDING" },
     { test: true },
     { cancelled: true },
