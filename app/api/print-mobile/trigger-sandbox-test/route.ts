@@ -75,12 +75,12 @@ export async function POST(req: NextRequest) {
   const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
   const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
   const origin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : req.nextUrl.origin;
-  const buildPrintUrl = (jobId: number, docTitle: string) => {
+  const buildPrintUrl = (jobId: number, docTitle: string, label = false) => {
     const pdfUrl = `${origin}/api/print-mobile/${jobId}/pdf?password=${encodeURIComponent(adminPassword)}`;
-    return `${origin}/print-mobile/print?pdfUrl=${encodeURIComponent(pdfUrl)}&title=${encodeURIComponent(docTitle)}`;
+    return `${origin}/print-mobile/print?pdfUrl=${encodeURIComponent(pdfUrl)}&title=${encodeURIComponent(docTitle)}${label ? "&label=1" : ""}`;
   };
   const invoiceUrl = buildPrintUrl(invoiceJobId, "Factuur");
-  const labelUrl = buildPrintUrl(labelJobId, "PostNL-label");
+  const labelUrl = buildPrintUrl(labelJobId, "PostNL-label", true);
 
   await notifyAllSubscriptions({
     title: "Nieuwe testbestelling",
