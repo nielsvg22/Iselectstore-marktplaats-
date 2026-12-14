@@ -12,6 +12,7 @@ import { goedgeplaatstRequest, GoedgeplaatstApiError, GoedgeplaatstConfigError }
 import { getOutboundIp, OutboundIpResult } from "./outboundIp";
 import {
   GoedgeplaatstAd,
+  GoedgeplaatstCreateAdInput,
   GoedgeplaatstAddImagesInput,
   GoedgeplaatstAddImagesResult,
   GoedgeplaatstReplaceImagesInput,
@@ -199,6 +200,16 @@ export interface CreateConceptAdParams {
    * images that are already correct.
    */
   skipImages?: boolean;
+  /**
+   * On a force-resync of an already-linked ad, GET the live ad first and
+   * skip the PUT (and the images step, and the caller's republish)
+   * entirely when title/description/price/attributes are already
+   * identical — see adContentUnchanged()'s own comment for why this
+   * matters. Never applies to a genuine first-time creation (nothing to
+   * compare against yet) or the manual "opnieuw posten" button, which
+   * should always go through for real even when nothing changed.
+   */
+  skipIfUnchanged?: boolean;
 }
 
 export interface CreateConceptAdResult {
@@ -208,6 +219,13 @@ export interface CreateConceptAdResult {
   attributeStatuses: AdMappingResult["attributeStatuses"];
   missingMandatory: string[];
   imagesAdded: number;
+  /**
+   * False only when skipIfUnchanged found the live ad already matching and
+   * skipped the PUT/images/publish entirely. Always true otherwise
+   * (including every call that doesn't pass skipIfUnchanged), so existing
+   * callers that never check this field keep their current behavior.
+   */
+  changed: boolean;
 }
 
 async function getExistingLink(linkKey: string, environment: string) {
@@ -260,6 +278,32 @@ function existingAdAttributes(ad: GoedgeplaatstAd) {
     locale,
     values: (attributes ?? values ?? []).map(({ key, value }) => ({ key, value })),
   })) ?? [];
+}
+
+/** Sorted "key=value" pairs for the marktplaats/nl_NL group — order-independent comparison. */
+function marktplaatsValuesFingerprint(groups: { portal: string; locale: string; values: { key: string; value: string | number }[] }[]): string {
+  const group = groups.find((g) => g.portal === "marktplaats" && g.locale === "nl_NL");
+  return (group?.values ?? [])
+    .map((v) => `${v.key}=${v.value}`)
+    .sort()
+    .join("|");
+}
+
+/**
+ * True when a fresh `mapping.payload` is content-identical to the live ad
+ * GoedGeplaatst already has stored — title, description, price and every
+ * marktplaats attribute. Used to skip a PUT (and, more importantly, the
+ * paid republish that follows it) when nothing actually changed, so a
+ * periodic reconciliation pass doesn't re-publish every linked ad on every
+ * run regardless of whether its Shopify product was touched — confirmed
+ * live: doing that drained the GoedGeplaatst account's wallet budget within
+ * hours ("insufficient means" on nearly every subsequent publish attempt).
+ */
+function adContentUnchanged(ad: GoedgeplaatstAd, payload: GoedgeplaatstCreateAdInput): boolean {
+  if (ad.title !== payload.title) return false;
+  if ((ad.description ?? "") !== (payload.description ?? "")) return false;
+  if (ad.price?.price !== payload.price.price) return false;
+  return marktplaatsValuesFingerprint(existingAdAttributes(ad)) === marktplaatsValuesFingerprint(payload.attributes);
 }
 
 async function updateExistingAd(
@@ -505,6 +549,7 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
       attributeStatuses: [],
       missingMandatory: [],
       imagesAdded: 0,
+      changed: true,
     };
   }
 
@@ -548,6 +593,24 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
     mapping.payload.url = await finalizeCopiedProductUrl(
       params.shopifyProductId, params.preview.goedgeplaatstTitle, params.preview.productUrl
     );
+  }
+
+  const existingAdIdForUnchangedCheck = params.force && hasSucceededBefore ? Number(existing!.goedgeplaatst_ad_id) : null;
+  if (!mock && params.skipIfUnchanged && existingAdIdForUnchangedCheck) {
+    const [liveAd] = await goedgeplaatstRequest<GoedgeplaatstAd[]>(
+      "GET", `ads/?adId=${existingAdIdForUnchangedCheck}&userId=${config.userId}`
+    );
+    if (liveAd && adContentUnchanged(liveAd, mapping.payload)) {
+      return {
+        mock: false,
+        reused: true,
+        adId: existingAdIdForUnchangedCheck,
+        attributeStatuses: mapping.attributeStatuses,
+        missingMandatory: [],
+        imagesAdded: 0,
+        changed: false,
+      };
+    }
   }
 
   let adId: number;
@@ -642,7 +705,7 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
     result: mock ? "mock" : "ok",
   });
 
-  return { mock, reused: false, adId, attributeStatuses: mapping.attributeStatuses, missingMandatory: mapping.missingMandatory, imagesAdded };
+  return { mock, reused: false, adId, attributeStatuses: mapping.attributeStatuses, missingMandatory: mapping.missingMandatory, imagesAdded, changed: true };
 }
 
 export interface VerifyAdResult {

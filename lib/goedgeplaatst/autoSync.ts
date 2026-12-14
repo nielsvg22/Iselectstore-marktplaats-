@@ -107,9 +107,14 @@ export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string,
  * correction and VAT-note text change in the Shopify description never
  * reached the Marktplaats ad, because neither is title or price. A full
  * force-resync (skipping only the image upload, since nothing about the
- * photos changed) rebuilds and PUTs the complete ad content instead, then
- * re-publishes — superseding syncConceptTitle/Price/syncPublishedAdCondition
- * for this path (still used standalone by the GoedGeplaatst admin UI).
+ * photos changed) rebuilds and compares against the live ad first — PUTting
+ * and re-publishing only when something actually differs (skipIfUnchanged;
+ * see adContentUnchanged()'s own comment for why this check exists at all:
+ * republishing unconditionally drained the GoedGeplaatst account's wallet
+ * budget within hours once this ran on a timer for every linked product —
+ * see reconcileGoedgeplaatstListings below) — superseding syncConceptTitle/
+ * Price/syncPublishedAdCondition for this path (still used standalone by
+ * the GoedGeplaatst admin UI).
  */
 export async function autoSyncGoedgeplaatstListing(listingData: ShopifyListingData): Promise<void> {
   if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return;
@@ -130,9 +135,14 @@ export async function autoSyncGoedgeplaatstListing(listingData: ShopifyListingDa
  * RAM/description edit never reached it at all since only title/price were
  * synced at the time). Re-checks every production/non-mock concept link
  * against the product's CURRENT Shopify data every 10 minutes (see
- * server.js's scheduler) — not free (one GoedGeplaatst GET per linked
- * product each run, via the force-resync path), but bounded to the ~90
- * linked products and acceptable for the reliability it buys.
+ * server.js's scheduler) — one GoedGeplaatst GET per linked product each
+ * run (bounded to the ~90 linked products), but a PUT/republish only for
+ * the rare product that actually drifted since the last run, via
+ * autoSyncGoedgeplaatstListing's skipIfUnchanged check. A full
+ * republish-everything pass here (the first version of this function,
+ * 2026-12-14) drained the GoedGeplaatst account's wallet budget within
+ * hours — every run re-published every linked ad regardless of whether
+ * its Shopify product had changed at all.
  */
 export async function reconcileGoedgeplaatstListings(): Promise<{ checked: number; errors: number }> {
   if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return { checked: 0, errors: 0 };
@@ -193,7 +203,21 @@ async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, opt
     }
 
     const linkKey = `shopify:${shopifyProductId}`;
-    const result = await createConceptAd({ linkKey, shopifyProductId, categoryId, preview, force: options?.forceImageResync, skipImages: options?.skipImages });
+    // skipIfUnchanged only on the content-only resync path (skipImages),
+    // never on a genuine image resync or the manual "opnieuw posten"
+    // button — those should always go through for real. See
+    // adContentUnchanged()'s comment for why this check exists at all.
+    const result = await createConceptAd({
+      linkKey, shopifyProductId, categoryId, preview,
+      force: options?.forceImageResync, skipImages: options?.skipImages, skipIfUnchanged: options?.skipImages,
+    });
+
+    // Nothing differed from the live ad — skip the log line and, crucially,
+    // the republish below. Keeps a periodic reconciliation pass silent and
+    // free in the steady state instead of re-publishing (a paid action)
+    // every linked ad on every run regardless of whether anything changed.
+    if (!result.changed) return;
+
     await logGoedgeplaatstSync({
       linkKey,
       shopifyProductId,
