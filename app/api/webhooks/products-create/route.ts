@@ -164,12 +164,16 @@ export async function POST(req: NextRequest) {
     // switched off temporarily — e.g. while isolating a GoedGeplaatst-only
     // test — without touching the GoedGeplaatst/inventory/lifecycle logic
     // above, which always keeps running regardless of this flag.
-    if (!isWoocommerceImport && process.env.SOCIAL_AUTO_POST_ENABLED !== "false") {
-      // Auto-posts the product to Instagram. Currently points at a separate
-      // TEST Instagram account (see lib/instagram/config.ts's
-      // INSTAGRAM_ENVIRONMENT) until that's deliberately switched to the
-      // real iSelectStore account; a missing token forces mock mode either
-      // way, so this is a safe no-op until credentials are configured.
+    if (process.env.SOCIAL_AUTO_POST_ENABLED !== "false") {
+      // Auto-posts the product to Instagram. UNLIKE TikTok/Facebook/
+      // GoedGeplaatst below, deliberately NOT gated on isWoocommerceImport
+      // (explicit 2026-12-14 decision) — a product still managed by the old
+      // BestBuyPhone.nl webshop gets promoted on Instagram the same as any
+      // other product; only the marketplace listings stay excluded. Currently
+      // points at a separate TEST Instagram account (see lib/instagram/
+      // config.ts's INSTAGRAM_ENVIRONMENT) until that's deliberately switched
+      // to the real iSelectStore account; a missing token forces mock mode
+      // either way, so this is a safe no-op until credentials are configured.
       // Deliberately NOT awaited — the function itself waits out a grace
       // period (INSTAGRAM_POST_DELAY_SECONDS) before actually posting, to
       // let a merchant's in-progress multi-photo upload finish landing, and
@@ -178,25 +182,27 @@ export async function POST(req: NextRequest) {
         /* autoPostProductToInstagram already logs its own failures */
       });
 
-      // Auto-posts the product to TikTok as a photo carousel. Currently
-      // points at a separate TEST TikTok Sandbox app (see
-      // lib/tiktok/config.ts's TIKTOK_ENVIRONMENT) until that's
-      // deliberately switched to the real iSelectStore account; a missing
-      // token forces mock mode either way, so this is a safe no-op until
-      // credentials are configured. Also deliberately not awaited — same
-      // grace-period reasoning as autoPostProductToInstagram above.
-      autoPostProductToTiktok(productId).catch(() => {
-        /* autoPostProductToTiktok already logs its own failures */
-      });
+      if (!isWoocommerceImport) {
+        // Auto-posts the product to TikTok as a photo carousel. Currently
+        // points at a separate TEST TikTok Sandbox app (see
+        // lib/tiktok/config.ts's TIKTOK_ENVIRONMENT) until that's
+        // deliberately switched to the real iSelectStore account; a missing
+        // token forces mock mode either way, so this is a safe no-op until
+        // credentials are configured. Also deliberately not awaited — same
+        // grace-period reasoning as autoPostProductToInstagram above.
+        autoPostProductToTiktok(productId).catch(() => {
+          /* autoPostProductToTiktok already logs its own failures */
+        });
 
-      // Auto-posts the product to the iSelectStore Facebook Page. Currently
-      // mock-only until FACEBOOK_TEST_PAGE_ID/FACEBOOK_TEST_PAGE_ACCESS_TOKEN
-      // (or the production pair) are configured — see lib/facebook/config.ts.
-      // Also deliberately not awaited, same grace-period reasoning as the
-      // other channels above.
-      autoPostProductToFacebook(productId).catch(() => {
-        /* autoPostProductToFacebook already logs its own failures */
-      });
+        // Auto-posts the product to the iSelectStore Facebook Page. Currently
+        // mock-only until FACEBOOK_TEST_PAGE_ID/FACEBOOK_TEST_PAGE_ACCESS_TOKEN
+        // (or the production pair) are configured — see lib/facebook/config.ts.
+        // Also deliberately not awaited, same grace-period reasoning as the
+        // other channels above.
+        autoPostProductToFacebook(productId).catch(() => {
+          /* autoPostProductToFacebook already logs its own failures */
+        });
+      }
     }
   }
 

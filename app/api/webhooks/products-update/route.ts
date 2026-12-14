@@ -197,18 +197,23 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    if (!isWoocommerceImport) {
-      // Covers the common create-then-add-photos flow: products-create fired
-      // with zero images (so autoPostProductToInstagram skipped), the photos
-      // landed in this update. Own idempotency guard (instagram_post table)
-      // means this is a cheap no-op on every later update once posted.
-      // Deliberately NOT awaited — see the matching comment in
-      // app/api/webhooks/products-create/route.ts for why (the function's
-      // own grace-period delay must not hold up this webhook response).
-      autoPostProductToInstagram(productId, product.created_at).catch(() => {
-        /* autoPostProductToInstagram already logs its own failures */
-      });
+    // Covers the common create-then-add-photos flow: products-create fired
+    // with zero images (so autoPostProductToInstagram skipped), the photos
+    // landed in this update. Own idempotency guard (instagram_post table)
+    // means this is a cheap no-op on every later update once posted.
+    // UNLIKE TikTok/Facebook below, deliberately NOT gated on
+    // isWoocommerceImport (explicit 2026-12-14 decision) — a product still
+    // managed by the old BestBuyPhone.nl webshop gets promoted on Instagram
+    // the same as any other product; only the marketplace listings and the
+    // other social channels stay excluded. Deliberately NOT awaited — see
+    // the matching comment in app/api/webhooks/products-create/route.ts for
+    // why (the function's own grace-period delay must not hold up this
+    // webhook response).
+    autoPostProductToInstagram(productId, product.created_at).catch(() => {
+      /* autoPostProductToInstagram already logs its own failures */
+    });
 
+    if (!isWoocommerceImport) {
       // Same create-then-add-photos coverage as above, for TikTok — own
       // idempotency guard (tiktok_post table) means this is a cheap no-op on
       // every later update once posted. Also not awaited, same reason.
