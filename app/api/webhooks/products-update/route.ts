@@ -19,7 +19,6 @@ import { getSoldImageSettings } from "@/lib/soldImage/settingsService";
 import { processProductNow } from "@/lib/soldImage/soldImageService";
 import { watermarkProductImages } from "@/lib/watermark/watermarkService";
 import { getShopifyListingData, hasPositiveInventory } from "@/lib/shopify/client";
-import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 import { isLinkedWoocommerceProduct } from "@/lib/woocommerce/productLink";
 import { logSync } from "@/lib/logging";
 import { syncDescriptionNumbers } from "@/services/shopify/syncDescriptionNumbers";
@@ -70,7 +69,19 @@ export async function POST(req: NextRequest) {
   // auto-publish, including on every re-sync update this webhook also
   // fires for (see that module's own header comment). Every other
   // automation below still runs the same as for any other product.
-  const isWoocommerceImport = customFields[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
+  //
+  // Deliberately checked via the DB link (woocommerce_product_link), never
+  // the customFields[WOOCOMMERCE_SOURCE_KEY] metafield alone — Shopify
+  // copies metafields on duplication, and Twan/Niels commonly duplicate a
+  // product through Shopify's own native "Dupliceren" screen rather than
+  // this app's extension. Confirmed live: 24 of the 50 most recently
+  // created products carried a copied source=bestbuyphone metafield with no
+  // matching woocommerce_product_link row, silently suppressing their
+  // Instagram/TikTok/Facebook/AI auto-fill for weeks. Our own app's
+  // duplicate-product flow already clears this metafield after copying
+  // (lib/shopify/client.ts), but can't intercept Shopify's native duplicate
+  // action — the DB link is the one source nothing can accidentally copy.
+  const isWoocommerceImport = await isLinkedWoocommerceProduct(productId);
 
   if (isSoldOut(product)) {
     // Only schedule if this product isn't already pending/applied — markPending
@@ -155,7 +166,7 @@ export async function POST(req: NextRequest) {
   // watermark image forever otherwise (nothing else ever re-visits an
   // already-linked product) — that case forces a real image resync.
   if (hasPositiveInventory(product)) {
-    if (product.status === "active" && !(await isLinkedWoocommerceProduct(productId))) {
+    if (product.status === "active" && !isWoocommerceImport) {
       const existingLink = await getLinkForShopifyProduct(productId).catch(() => null);
       // concept_status="error" rows store goedgeplaatst_ad_id="0" as a
       // placeholder (truthy string!) — only a genuinely succeeded concept

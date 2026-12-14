@@ -14,7 +14,6 @@ import { autoPostProductToFacebook } from "@/lib/facebook/autoSync";
 import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
 import { checkTemplateCompletenessAndNotify } from "@/lib/catalog/completenessCheck";
 import { autoFillMissingFieldsFromPhotos } from "@/lib/ai/autoFillFromPhotos";
-import { WOOCOMMERCE_SOURCE_KEY, WOOCOMMERCE_SOURCE_VALUE } from "@/lib/woocommerce/config";
 import { isLinkedWoocommerceProduct } from "@/lib/woocommerce/productLink";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +53,19 @@ export async function POST(req: NextRequest) {
   // auto-publish (see that module's own header comment); every other
   // automation below (SEO, lifecycle, condition, watermarking, restock
   // notifications) still runs the same as for any other product.
-  const isWoocommerceImport = customFields[WOOCOMMERCE_SOURCE_KEY] === WOOCOMMERCE_SOURCE_VALUE;
+  //
+  // Deliberately checked via the DB link (woocommerce_product_link), never
+  // the customFields[WOOCOMMERCE_SOURCE_KEY] metafield alone — Shopify
+  // copies metafields on duplication, and Twan/Niels commonly duplicate a
+  // product through Shopify's own native "Dupliceren" screen rather than
+  // this app's extension. Confirmed live: 24 of the 50 most recently
+  // created products carried a copied source=bestbuyphone metafield with no
+  // matching woocommerce_product_link row, silently suppressing their
+  // Instagram/TikTok/Facebook/AI auto-fill for weeks. Our own app's
+  // duplicate-product flow already clears this metafield after copying
+  // (lib/shopify/client.ts), but can't intercept Shopify's native duplicate
+  // action — the DB link is the one source nothing can accidentally copy.
+  const isWoocommerceImport = await isLinkedWoocommerceProduct(productId);
 
   if (!product.metafields_global_title_tag || !product.metafields_global_description_tag) {
     const price = product.variants?.[0]?.price;
@@ -141,7 +152,7 @@ export async function POST(req: NextRequest) {
     // Shopify retry the delivery — stacking MORE of this same work on top
     // and tipping the account over its 2-req/s Admin API rate limit
     // (confirmed live: 429 "Exceeded 2 calls per second").
-    if (product.status === "active" && !(await isLinkedWoocommerceProduct(productId))) {
+    if (product.status === "active" && !isWoocommerceImport) {
       const imagesUnchanged = watermarkResult?.processed === 0 && watermarkResult.errors === 0;
       autoCreateGoedgeplaatstConceptAd(productId, { listingData: imagesUnchanged ? listingData : undefined }).catch(() => {
         /* autoCreateGoedgeplaatstConceptAd already logs its own failures */
