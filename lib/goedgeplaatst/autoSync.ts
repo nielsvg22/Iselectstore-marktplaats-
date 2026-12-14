@@ -1,9 +1,7 @@
-import { resolveListingCondition } from "../marktplaats/conditionMap";
-import { shopifyBodyHtmlToText } from "../marktplaats/descriptionGenerator";
 import { getShopifyListingData, type ShopifyListingData } from "../shopify/client";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { resolveGoedgeplaatstCategoryId } from "./categoryMap";
-import { createConceptAd, publishAdToMarktplaats, syncConceptPrice, syncConceptTitle, syncOnlineMarktplaatsCover, syncPublishedAdCondition } from "./service";
+import { createConceptAd, publishAdToMarktplaats, syncOnlineMarktplaatsCover } from "./service";
 import { getGoedgeplaatstConfig } from "./config";
 import { logGoedgeplaatstSync } from "./logging";
 import { query } from "../db";
@@ -48,6 +46,8 @@ export function syncSoldImageToMarktplaats(productId: string, coverUrl: string):
 interface AutoSyncOptions {
   forceImageResync?: boolean;
   listingData?: ShopifyListingData;
+  /** See CreateConceptAdParams.skipImages — forwarded through untouched. */
+  skipImages?: boolean;
 }
 
 /**
@@ -97,40 +97,42 @@ export async function autoCreateGoedgeplaatstConceptAd(shopifyProductId: string,
   return withProductLock(shopifyProductId, () => runAutoCreateGoedgeplaatstConceptAd(shopifyProductId, options));
 }
 
-export async function autoSyncGoedgeplaatstListing({ product, structuredFields }: ShopifyListingData): Promise<void> {
+/**
+ * Keeps an already-linked GoedGeplaatst ad fully in sync with its Shopify
+ * product — title, price, description AND every attribute (RAM, color,
+ * condition, storage, ...) — whenever a products/update webhook fires but
+ * no photo actually changed (a photo change already gets a full resync via
+ * the forceImageResync path below). Was previously three separate narrow
+ * syncs (condition/title/price only) — confirmed live: a product's RAM
+ * correction and VAT-note text change in the Shopify description never
+ * reached the Marktplaats ad, because neither is title or price. A full
+ * force-resync (skipping only the image upload, since nothing about the
+ * photos changed) rebuilds and PUTs the complete ad content instead, then
+ * re-publishes — superseding syncConceptTitle/Price/syncPublishedAdCondition
+ * for this path (still used standalone by the GoedGeplaatst admin UI).
+ */
+export async function autoSyncGoedgeplaatstListing(listingData: ShopifyListingData): Promise<void> {
   if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return;
-  await withProductLock(String(product.id), async () => {
-    const condition = resolveListingCondition(
-      product.title,
-      shopifyBodyHtmlToText(product.body_html ?? "").replace(/<\/?b>/gi, ""),
-      structuredFields.condition ?? "",
-    );
-    if (condition) await syncPublishedAdCondition(String(product.id), condition, Date.parse(product.updated_at ?? "") || 0);
-    await syncConceptTitle(product);
-    await syncConceptPrice(product);
-  }).catch((error: unknown) =>
-    logGoedgeplaatstSync({
-      linkKey: `shopify:${product.id}`,
-      shopifyProductId: String(product.id),
-      action: "sync_existing_listing",
-      result: "error",
-      message: error instanceof Error ? error.message : String(error),
-    })
+  const shopifyProductId = String(listingData.product.id);
+  await withProductLock(shopifyProductId, () =>
+    runAutoCreateGoedgeplaatstConceptAd(shopifyProductId, { forceImageResync: true, skipImages: true, listingData })
   );
 }
 
 /**
- * Safety net for syncConceptTitle/syncConceptPrice: both only ever run as a
- * side effect of a products/update webhook, best-effort and un-retried — a
+ * Safety net for autoSyncGoedgeplaatstListing: it only ever runs as a side
+ * effect of a products/update webhook, best-effort and un-retried — a
  * webhook delivery that never arrives, or that crashes before reaching that
  * code (e.g. during a Shopify API rate-limit storm elsewhere in the same
- * handler), leaves the live ad silently stuck on a stale title/price
- * forever, with nothing else ever re-visiting it (confirmed live: a title
- * correction made during one such storm never reached GoedGeplaatst).
- * Re-checks every production/non-mock concept link against the product's
- * CURRENT Shopify data — cheap in the steady state, since syncConceptTitle/
- * Price's own in-memory cache skips the GoedGeplaatst GET entirely once a
- * value is confirmed unchanged; only real drift costs a real API call.
+ * handler), leaves the live ad silently stuck on stale content forever,
+ * with nothing else ever re-visiting it (confirmed live: a title correction
+ * made during one such storm never reached GoedGeplaatst, and separately, a
+ * RAM/description edit never reached it at all since only title/price were
+ * synced at the time). Re-checks every production/non-mock concept link
+ * against the product's CURRENT Shopify data every 10 minutes (see
+ * server.js's scheduler) — not free (one GoedGeplaatst GET per linked
+ * product each run, via the force-resync path), but bounded to the ~90
+ * linked products and acceptable for the reliability it buys.
  */
 export async function reconcileGoedgeplaatstListings(): Promise<{ checked: number; errors: number }> {
   if (process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED === "false") return { checked: 0, errors: 0 };
@@ -191,12 +193,12 @@ async function runAutoCreateGoedgeplaatstConceptAd(shopifyProductId: string, opt
     }
 
     const linkKey = `shopify:${shopifyProductId}`;
-    const result = await createConceptAd({ linkKey, shopifyProductId, categoryId, preview, force: options?.forceImageResync });
+    const result = await createConceptAd({ linkKey, shopifyProductId, categoryId, preview, force: options?.forceImageResync, skipImages: options?.skipImages });
     await logGoedgeplaatstSync({
       linkKey,
       shopifyProductId,
       goedgeplaatstAdId: result.adId,
-      action: options?.forceImageResync ? "auto_resync_images" : "auto_create_concept_ad",
+      action: !options?.forceImageResync ? "auto_create_concept_ad" : options?.skipImages ? "auto_resync_content" : "auto_resync_images",
       result: "ok",
       message: result.reused ? "Al gekoppeld — bestaand concept hergebruikt." : `Concept automatisch aangemaakt${result.mock ? " (mock)" : ""}.`,
     });

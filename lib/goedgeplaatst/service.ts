@@ -192,6 +192,13 @@ export interface CreateConceptAdParams {
    * only ever creates status="concept" ads, same as every other path here.
    */
   force?: boolean;
+  /**
+   * Skip the images step on a force-resync — used when only text/attribute
+   * data changed (no new/changed photo), so a full content resync (title,
+   * description, attributes) stays cheap and doesn't re-upload/replace
+   * images that are already correct.
+   */
+  skipImages?: boolean;
 }
 
 export interface CreateConceptAdResult {
@@ -576,7 +583,7 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
   }
 
   let imagesAdded = 0;
-  if (imageUrls.length > 0) {
+  if (imageUrls.length > 0 && !params.skipImages) {
     if (mock) {
       imagesAdded = imageUrls.length;
     } else {
