@@ -3,7 +3,7 @@
 // verzendlabel-pagina is voorlopig een placeholder — de echte PostNL-label
 // (barcode + adresgegevens) komt pas zodra de PostNL-API-koppeling er is;
 // zie het open punt daarover in de projectnotities.
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib";
 
 export interface DummyOrderInput {
   orderNumber: string;
@@ -50,6 +50,11 @@ export async function buildCombinedPdf(order: DummyOrderInput): Promise<Uint8Arr
 
   // --- Pagina 2: verzendlabel (placeholder) ---
   const labelPage = pdf.addPage([283.46, 425.2]); // ~A6, gangbaar labelformaat
+  // Bevestigd door Twan (2026-12-15): het label kwam een kwartslag verkeerd
+  // uit de labelprinter — de content hieronder blijft in dezelfde
+  // staande coördinaten getekend, alleen de pagina zelf krijgt een
+  // /Rotate-vlag mee zodat de printer 'm 90° gedraaid uitvoert.
+  labelPage.setRotation(degrees(90));
   labelPage.drawRectangle({ x: 10, y: 10, width: 263.46, height: 405.2, borderWidth: 1, borderColor: rgb(0, 0, 0) });
   labelPage.drawText("TEST-LABEL", { x: 30, y: 390, size: 16, font: bold });
   labelPage.drawText("(placeholder — nog geen PostNL-koppeling)", { x: 30, y: 370, size: 8, font });
