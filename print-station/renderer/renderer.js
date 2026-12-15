@@ -517,6 +517,7 @@ function populateSettings() {
     : "Adminwachtwoord";
   updatePasswordHint();
   $("settingsAutoPrint").checked = Boolean(cfg.autoPrint);
+  $("settingsProductionOrders").checked = cfg.productionOrders === true;
   $("settingsOpenInChromeInvoice").checked = Boolean(cfg.openInChrome && cfg.openInChrome.invoice);
   $("settingsOpenInChromeLabel").checked = Boolean(cfg.openInChrome && cfg.openInChrome.label);
   $("settingsAutoStart").checked = Boolean(cfg.autoStart);
@@ -947,6 +948,7 @@ async function handleSave(event) {
       invoicePrinter: $("settingsInvoicePrinter").value,
       labelPrinter: $("settingsLabelPrinter").value,
       autoPrint: $("settingsAutoPrint").checked,
+      productionOrders: $("settingsProductionOrders").checked,
       openInChrome: {
         invoice: $("settingsOpenInChromeInvoice").checked,
         label: $("settingsOpenInChromeLabel").checked,

@@ -58,6 +58,8 @@ let tray = null;
 let isQuitting = false;
 let pollTimer = null;
 let pollInFlight = false;
+let productionPollInFlight = false;
+let lastProductionError = "";
 let stateEpoch = 0;
 let baselinePending = true;
 
@@ -84,6 +86,7 @@ function defaultConfig() {
     invoicePrinter: "",
     labelPrinter: "",
     autoPrint: true,
+    productionOrders: false,
     openInChrome: { invoice: false, label: false },
     autoStart: false,
     printSettings: defaultPrintSettings(),
@@ -277,6 +280,7 @@ function loadConfig() {
     label: storedOpenInChrome === true || Boolean(storedOpenInChrome && storedOpenInChrome.label),
   };
   config.autoPrint = config.autoPrint !== false;
+  config.productionOrders = config.productionOrders === true;
   config.autoStart = config.autoStart === true;
   config.printSettings = normalizePrintSettings(config.printSettings);
   config.seenInvoiceId = normalizeId(config.seenInvoiceId);
@@ -323,6 +327,7 @@ function publicConfig() {
     invoicePrinter: config.invoicePrinter,
     labelPrinter: config.labelPrinter,
     autoPrint: config.autoPrint,
+    productionOrders: config.productionOrders,
     openInChrome: { invoice: config.openInChrome.invoice, label: config.openInChrome.label },
     autoStart: config.autoStart,
     printSettings: normalizePrintSettings(config.printSettings),
@@ -516,8 +521,60 @@ async function pollOnce() {
       if (invoiceResult.isNew) scheduleNewJobAction("invoice", jobs.invoice);
       if (labelResult.isNew) scheduleNewJobAction("label", jobs.label);
     }
+    if (config.productionOrders) void pollProductionOrder();
   } finally {
     pollInFlight = false;
+  }
+}
+
+async function pollProductionOrder() {
+  if (productionPollInFlight) return;
+  const kinds = ["invoice", "label"].filter(kind =>
+    !printingLocks.has(kind) && !openingLocks.has(kind) &&
+    (config.openInChrome[kind] || (config.autoPrint && (kind === "invoice" ? config.invoicePrinter : config.labelPrinter)))
+  );
+  if (!kinds.length) return;
+
+  productionPollInFlight = true;
+  const endpoint = `${config.backendUrl}/api/printstation/orders`;
+  const headers = authHeaders({ "Content-Type": "application/json" });
+  const post = (body) => fetchWithTimeout(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
+  const epoch = stateEpoch;
+  function reportError(message) {
+    if (lastProductionError === message) return;
+    lastProductionError = message;
+    addEvent(message, "error", "system");
+    broadcast();
+  }
+  try {
+    const response = await post({ kinds });
+    if (!response.ok) return reportError(`Shopify-printwachtrij geeft HTTP ${response.status}.`);
+    const data = await response.json();
+    if (!data.enabled) return reportError("Automatisch verwerken van Shopify-bestellingen staat uit op de server.");
+    lastProductionError = "";
+    const job = data.job;
+    if (!job) return;
+    let outcome = "review";
+    try {
+      if (stateEpoch === epoch && config.productionOrders) {
+        const chrome = config.openInChrome[job.kind];
+        const printer = job.kind === "invoice" ? config.invoicePrinter : config.labelPrinter;
+        if (chrome || (config.autoPrint && printer)) {
+          const result = chrome
+            ? await openJobInChrome(job.kind, job.id, job)
+            : await printJobInternal(job.kind, job.id, job);
+          if (result.ok) outcome = chrome ? "opened" : "submitted";
+          else reportError(`Shopify-order ${job.orderNumber} (${jobLabel(job.kind)}): ${result.error}`);
+        }
+      }
+    } finally {
+      const completed = await post({ token: job.token, outcome });
+      if (!completed.ok) reportError(`Resultaat van Shopify-order ${job.orderNumber} kon niet worden opgeslagen.`);
+    }
+  } catch {
+    reportError("Shopify-printwachtrij tijdelijk niet bereikbaar.");
+  } finally {
+    productionPollInFlight = false;
   }
 }
 
@@ -735,9 +792,9 @@ function launchInChrome(target) {
   });
 }
 
-async function openJobInChrome(kind, jobId) {
+async function openJobInChrome(kind, jobId, productionJob) {
   if (!isKind(kind)) return { ok: false, error: "Onbekend documenttype." };
-  const job = jobs[kind];
+  const job = productionJob || jobs[kind];
   if (!job || job.id !== normalizeId(jobId)) {
     return { ok: false, error: "Deze opdracht is niet meer actueel." };
   }
@@ -755,7 +812,7 @@ async function openJobInChrome(kind, jobId) {
     if (!fs.existsSync(path.join(PDFJS_DIR, "build", "pdf.min.mjs"))) {
       throw new Error("Chrome-afdrukpagina ontbreekt. Voer 'npm install' uit in de map print-station.");
     }
-    const { buffer } = await downloadJobPdf(kind, job.id);
+    const { buffer } = await downloadJobPdf(kind, job.id, productionJob?.token);
     const settings = kind === "invoice" ? config.printSettings.invoice : config.printSettings.label;
     printToken = crypto.randomBytes(24).toString("hex");
     chromePrintPages.set(printToken, {
@@ -805,10 +862,13 @@ function notify(title, body) {
   }
 }
 
-async function downloadJobPdf(kind, id) {
+async function downloadJobPdf(kind, id, productionToken) {
   const safeId = normalizeId(id);
   if (!safeId) throw new Error("Ongeldige printopdracht.");
-  const res = await fetchWithTimeout(`${config.backendUrl}/api/print-mobile/${safeId}/pdf`, {
+  const endpoint = productionToken
+    ? `/api/printstation/orders?token=${encodeURIComponent(productionToken)}`
+    : `/api/print-mobile/${safeId}/pdf`;
+  const res = await fetchWithTimeout(config.backendUrl + endpoint, {
     headers: authHeaders({ Accept: "application/pdf" }),
   });
   if (res.status === 401 || res.status === 403) throw new Error("Adminwachtwoord onjuist.");
@@ -816,7 +876,7 @@ async function downloadJobPdf(kind, id) {
   const buffer = Buffer.from(await res.arrayBuffer());
   if (!buffer.length) throw new Error("De PDF is leeg.");
   await fs.promises.mkdir(cacheDir(), { recursive: true });
-  const filePath = path.join(cacheDir(), `${kind}-${safeId}.pdf`);
+  const filePath = path.join(cacheDir(), `${productionToken ? "shopify-" : ""}${kind}-${safeId}.pdf`);
   await fs.promises.writeFile(filePath, buffer);
   return { filePath, buffer };
 }
@@ -898,10 +958,10 @@ function printWithElectron(filePath, printerName, kind, settings) {
   });
 }
 
-async function printJobInternal(kind, jobId) {
+async function printJobInternal(kind, jobId, productionJob) {
   if (!isKind(kind)) return { ok: false, error: "Onbekend documenttype." };
   if (!runtimePassword) return { ok: false, error: "Stel eerst het adminwachtwoord in." };
-  const job = jobs[kind];
+  const job = productionJob || jobs[kind];
   if (!job || job.id !== normalizeId(jobId)) {
     return { ok: false, error: "Deze opdracht is niet meer actueel." };
   }
@@ -916,14 +976,14 @@ async function printJobInternal(kind, jobId) {
   broadcast();
 
   try {
-    const downloaded = await downloadJobPdf(kind, job.id);
+    const downloaded = await downloadJobPdf(kind, job.id, productionJob?.token);
     let filePath = downloaded.filePath;
     if (kind === "label" && settings.rotation) {
       const pdf = await PDFDocument.load(downloaded.buffer);
       for (const page of pdf.getPages()) {
         page.setRotation(degrees((page.getRotation().angle + settings.rotation) % 360));
       }
-      filePath = path.join(cacheDir(), `label-${job.id}-rotate-${settings.rotation}.pdf`);
+      filePath = path.join(cacheDir(), `${productionJob ? "shopify-" : ""}label-${job.id}-rotate-${settings.rotation}.pdf`);
       await fs.promises.writeFile(filePath, await pdf.save());
     }
     await printPdfFile(filePath, printer, kind, settings);
@@ -1108,6 +1168,7 @@ async function saveSettings(input) {
     label: Boolean(openInput.label),
   };
   config.autoPrint = Boolean(data.autoPrint);
+  config.productionOrders = data.productionOrders === true;
   config.autoStart = Boolean(data.autoStart);
 
   let passwordPersisted = Boolean(config.passwordEnc);
