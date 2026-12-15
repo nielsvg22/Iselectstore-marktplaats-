@@ -1006,6 +1006,75 @@ async function printJobInternal(kind, jobId, productionJob) {
   }
 }
 
+function normalizePrinterList(list) {
+  const items = Array.isArray(list) ? list : list ? [list] : [];
+  return items
+    .map((p) => {
+      const rawName = p && (p.name ?? p.Name);
+      const name = rawName == null ? "" : String(rawName).trim();
+      const rawDisplay = p && (p.displayName ?? p.Name ?? p.name);
+      return {
+        name,
+        displayName: rawDisplay == null || rawDisplay === "" ? name : String(rawDisplay),
+        isDefault: Boolean(p && (p.isDefault ?? p.Default)),
+      };
+    })
+    .filter((p) => p.name);
+}
+
+async function listElectronPrinters() {
+  if (!mainWindow || mainWindow.isDestroyed()) return [];
+  const list = await mainWindow.webContents.getPrintersAsync();
+  return normalizePrinterList(list);
+}
+
+async function listWindowsPrinters() {
+  const systemRoot = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+  const powershell = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const script = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+    "$found = @{}",
+    "$defaultName = ''",
+    "foreach ($p in @(Get-CimInstance Win32_Printer)) { if ($p.Name) { $name = [string]$p.Name; $found[$name] = [bool]$p.Default; if ($p.Default) { $defaultName = $name } } }",
+    "foreach ($p in @(Get-Printer)) { if ($p.Name -and -not $found.ContainsKey([string]$p.Name)) { $found[[string]$p.Name] = $false } }",
+    "if (-not $defaultName) { $device = (Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows').Device; if ($device) { $defaultName = ([string]$device).Split(',')[0] } }",
+    "$items = @($found.Keys | Sort-Object | ForEach-Object { $n = [string]$_; [pscustomobject]@{ name = $n; isDefault = ($n -eq $defaultName) } })",
+    "$items | ConvertTo-Json -Compress",
+  ].join("; ");
+  const { stdout } = await execFileAsync(
+    powershell,
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+    { timeout: 12000, windowsHide: true, maxBuffer: 1024 * 1024 }
+  );
+  const text = String(stdout || "").replace(/^\uFEFF/, "").trim();
+  if (!text) return [];
+  try {
+    return normalizePrinterList(JSON.parse(text));
+  } catch {
+    return [];
+  }
+}
+
+function mergePrinterLists(primary, secondary) {
+  const merged = [];
+  const seen = new Set();
+  for (const source of [primary, secondary]) {
+    for (const printer of source) {
+      const key = printer.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push({ ...printer });
+    }
+  }
+  const defaultPrinter = primary.find((p) => p.isDefault);
+  if (defaultPrinter) {
+    const defaultKey = defaultPrinter.name.toLowerCase();
+    for (const printer of merged) printer.isDefault = printer.name.toLowerCase() === defaultKey;
+  }
+  return merged;
+}
+
 async function listPrinters() {
   if (process.platform === "darwin") {
     try {
@@ -1034,17 +1103,21 @@ async function listPrinters() {
     }
   }
 
+  if (process.platform === "win32") {
+    const [windowsResult, electronResult] = await Promise.allSettled([
+      listWindowsPrinters(),
+      listElectronPrinters(),
+    ]);
+    const windowsPrinters = windowsResult.status === "fulfilled" ? windowsResult.value : [];
+    const electronPrinters = electronResult.status === "fulfilled" ? electronResult.value : [];
+    if (windowsResult.status === "rejected" && electronResult.status === "rejected") {
+      return { ok: false, error: "Printers ophalen mislukt.", printers: [] };
+    }
+    return { ok: true, printers: mergePrinterLists(windowsPrinters, electronPrinters) };
+  }
+
   try {
-    if (!mainWindow || mainWindow.isDestroyed()) return { ok: true, printers: [] };
-    const list = await mainWindow.webContents.getPrintersAsync();
-    return {
-      ok: true,
-      printers: (list || []).map((p) => ({
-        name: String(p.name || ""),
-        displayName: String(p.displayName || p.name || ""),
-        isDefault: Boolean(p.isDefault),
-      })).filter((p) => p.name),
-    };
+    return { ok: true, printers: await listElectronPrinters() };
   } catch {
     return { ok: false, error: "Printers ophalen mislukt.", printers: [] };
   }
