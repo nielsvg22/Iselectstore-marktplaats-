@@ -1,0 +1,1136 @@
+"use strict";
+
+// iSelectStore Printstation — cross-platform Electron main process.
+// Leest de bestaande mobiele printwachtrij (mobile_print_jobs) via de
+// hoofdapp-API. De renderer krijgt nooit het adminwachtwoord; alle
+// netwerk- en printacties lopen via dit proces.
+
+const {
+  app,
+  BrowserWindow,
+  Tray,
+  Menu,
+  ipcMain,
+  nativeImage,
+  Notification,
+  safeStorage,
+  shell,
+} = require("electron");
+const fs = require("fs");
+const path = require("path");
+const { execFile, spawn } = require("child_process");
+const { pathToFileURL } = require("url");
+const { promisify } = require("util");
+
+const execFileAsync = promisify(execFile);
+
+const APP_NAME = "iSelectStore Printstation";
+const APP_ID = "nl.iselectstore.printstation";
+const DEFAULT_BACKEND_URL = "https://ucwekluofewm5m92pdptoxbh.85.190.105.138.sslip.io";
+const POLL_INTERVAL_MS = 3000;
+const REQUEST_TIMEOUT_MS = 15000;
+const MAX_EVENTS = 6;
+const INVOICE_PAPER_SIZES = new Set(["A4", "A5", "Letter", "Legal", "custom"]);
+const LABEL_PAPER_SIZES = new Set(["default", "100x150", "4x6", "A6", "custom"]);
+const PRINT_ORIENTATIONS = new Set(["auto", "portrait", "landscape"]);
+const DUPLEX_MODES = new Set(["default", "simplex", "longEdge", "shortEdge"]);
+const PAPER_DEFS = {
+  invoice: {
+    A4: { cups: "A4", electron: "A4" },
+    A5: { cups: "A5", electron: "A5" },
+    Letter: { cups: "Letter", electron: "Letter" },
+    Legal: { cups: "Legal", electron: "Legal" },
+  },
+  label: {
+    "100x150": { cups: "Custom.100x150mm", electron: { width: 100000, height: 150000 } },
+    "4x6": { cups: "Custom.4x6in", electron: { width: 101600, height: 152400 } },
+    A6: { cups: "A6", electron: "A6" },
+  },
+};
+
+let mainWindow = null;
+let tray = null;
+let isQuitting = false;
+let pollTimer = null;
+let pollInFlight = false;
+let stateEpoch = 0;
+let baselinePending = true;
+
+let config = defaultConfig();
+let runtimePassword = "";
+let connection = { state: "connecting", message: "Verbinden...", lastCheckedAt: null };
+let jobs = { invoice: null, label: null };
+let events = [];
+
+const previewCache = new Map();
+const autoAttempted = new Set();
+const openAttempted = new Set();
+const printingLocks = new Set();
+const openingLocks = new Set();
+
+function defaultConfig() {
+  return {
+    backendUrl: DEFAULT_BACKEND_URL,
+    passwordEnc: "",
+    invoicePrinter: "",
+    labelPrinter: "",
+    autoPrint: true,
+    openInChrome: false,
+    autoStart: false,
+    printSettings: defaultPrintSettings(),
+    seenInvoiceId: null,
+    seenLabelId: null,
+  };
+}
+
+function defaultPrintSettings() {
+  return {
+    invoice: {
+      paperSize: "A4",
+      customWidthMm: 210,
+      customHeightMm: 297,
+      orientation: "auto",
+      duplex: "default",
+      copies: 1,
+    },
+    label: {
+      paperSize: "default",
+      customWidthMm: 100,
+      customHeightMm: 150,
+      orientation: "auto",
+      copies: 1,
+    },
+  };
+}
+
+function formatMm(value) {
+  return String(Math.round(Number(value) * 10) / 10);
+}
+
+function clampDecimal(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n * 10) / 10));
+}
+
+function clampInt(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function normalizePrintSettings(raw) {
+  const defaults = defaultPrintSettings();
+  const src = raw && typeof raw === "object" ? raw : {};
+  const inv = src.invoice && typeof src.invoice === "object" ? src.invoice : {};
+  const lab = src.label && typeof src.label === "object" ? src.label : {};
+  return {
+    invoice: {
+      paperSize: INVOICE_PAPER_SIZES.has(inv.paperSize) ? inv.paperSize : defaults.invoice.paperSize,
+      customWidthMm: clampDecimal(inv.customWidthMm, 50, 500, defaults.invoice.customWidthMm),
+      customHeightMm: clampDecimal(inv.customHeightMm, 50, 500, defaults.invoice.customHeightMm),
+      orientation: PRINT_ORIENTATIONS.has(inv.orientation) ? inv.orientation : defaults.invoice.orientation,
+      duplex: DUPLEX_MODES.has(inv.duplex) ? inv.duplex : defaults.invoice.duplex,
+      copies: clampInt(inv.copies, 1, 10, defaults.invoice.copies),
+    },
+    label: {
+      paperSize: LABEL_PAPER_SIZES.has(lab.paperSize) ? lab.paperSize : defaults.label.paperSize,
+      customWidthMm: clampDecimal(lab.customWidthMm, 20, 300, defaults.label.customWidthMm),
+      customHeightMm: clampDecimal(lab.customHeightMm, 20, 300, defaults.label.customHeightMm),
+      orientation: PRINT_ORIENTATIONS.has(lab.orientation) ? lab.orientation : defaults.label.orientation,
+      copies: clampInt(lab.copies, 1, 10, defaults.label.copies),
+    },
+  };
+}
+
+function resolvePaper(kind, settings) {
+  if (!settings || settings.paperSize === "default") return null;
+  if (settings.paperSize === "custom") {
+    const width = Number(settings.customWidthMm);
+    const height = Number(settings.customHeightMm);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+    return {
+      cups: `Custom.${formatMm(width)}x${formatMm(height)}mm`,
+      electron: { width: Math.round(width * 1000), height: Math.round(height * 1000) },
+    };
+  }
+  return (PAPER_DEFS[kind] && PAPER_DEFS[kind][settings.paperSize]) || null;
+}
+
+function buildLpArgs(filePath, printerName, kind, settings) {
+  const args = ["-d", printerName];
+  const paper = resolvePaper(kind, settings);
+  if (paper) args.push("-o", `media=${paper.cups}`);
+  if (settings) {
+    if (settings.orientation === "landscape") args.push("-o", "orientation-requested=4");
+    else if (settings.orientation === "portrait") args.push("-o", "orientation-requested=3");
+    if (kind === "invoice") {
+      if (settings.duplex === "simplex") args.push("-o", "sides=one-sided");
+      else if (settings.duplex === "longEdge") args.push("-o", "sides=two-sided-long-edge");
+      else if (settings.duplex === "shortEdge") args.push("-o", "sides=two-sided-short-edge");
+    }
+    const copies = Math.max(1, Math.min(10, Number(settings.copies) || 1));
+    if (copies > 1) args.push("-n", String(copies));
+  }
+  args.push(filePath);
+  return args;
+}
+
+function buildElectronPrintOptions(printerName, kind, settings) {
+  const options = { silent: true, printBackground: true, deviceName: printerName };
+  const paper = resolvePaper(kind, settings);
+  if (paper) options.pageSize = paper.electron;
+  if (settings) {
+    if (settings.orientation === "landscape") options.landscape = true;
+    else if (settings.orientation === "portrait") options.landscape = false;
+    if (kind === "invoice") {
+      if (settings.duplex === "simplex") options.duplexMode = "simplex";
+      else if (settings.duplex === "longEdge") options.duplexMode = "longEdge";
+      else if (settings.duplex === "shortEdge") options.duplexMode = "shortEdge";
+    }
+    const copies = Math.max(1, Math.min(10, Number(settings.copies) || 1));
+    if (copies > 1) options.copies = copies;
+  }
+  return options;
+}
+
+function configPath() {
+  return path.join(app.getPath("userData"), "printstation-config.json");
+}
+
+function cacheDir() {
+  return path.join(app.getPath("userData"), "print-cache");
+}
+
+function iconPath(file) {
+  return path.join(__dirname, "assets", file);
+}
+
+function normalizeId(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function isKind(kind) {
+  return kind === "invoice" || kind === "label";
+}
+
+function jobLabel(kind) {
+  return kind === "invoice" ? "Factuur" : "PostNL-label";
+}
+
+function normalizeBackendUrl(raw) {
+  const value = String(raw ?? "").trim();
+  if (!value) return { ok: false, error: "Vul de backend-URL in." };
+  if (value.length > 500) return { ok: false, error: "De backend-URL is te lang." };
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return { ok: false, error: "De backend-URL is ongeldig." };
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return { ok: false, error: "Gebruik een http- of https-adres." };
+  }
+  if (url.username || url.password) {
+    return { ok: false, error: "Zet geen gebruikersnaam of wachtwoord in de URL." };
+  }
+  const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  if (url.protocol === "http:" && !local) {
+    return {
+      ok: false,
+      error: "Gebruik een https-adres. Het adminwachtwoord wordt anders onbeveiligd verstuurd.",
+    };
+  }
+  url.hash = "";
+  url.search = "";
+  return { ok: true, url: url.toString().replace(/\/+$/, "") };
+}
+
+function loadConfig() {
+  let stored = {};
+  try {
+    stored = JSON.parse(fs.readFileSync(configPath(), "utf8"));
+  } catch {
+    stored = {};
+  }
+  config = { ...defaultConfig(), ...(stored && typeof stored === "object" ? stored : {}) };
+
+  const normalized = normalizeBackendUrl(config.backendUrl);
+  config.backendUrl = normalized.ok ? normalized.url : DEFAULT_BACKEND_URL;
+  config.invoicePrinter = typeof config.invoicePrinter === "string" ? config.invoicePrinter : "";
+  config.labelPrinter = typeof config.labelPrinter === "string" ? config.labelPrinter : "";
+  config.openInChrome = config.openInChrome === true;
+  config.autoPrint = config.openInChrome ? false : config.autoPrint !== false;
+  config.autoStart = config.autoStart === true;
+  config.printSettings = normalizePrintSettings(config.printSettings);
+  config.seenInvoiceId = normalizeId(config.seenInvoiceId);
+  config.seenLabelId = normalizeId(config.seenLabelId);
+  config.passwordEnc = typeof config.passwordEnc === "string" ? config.passwordEnc : "";
+
+  runtimePassword = "";
+  if (config.passwordEnc && safeStorage.isEncryptionAvailable()) {
+    try {
+      runtimePassword = safeStorage.decryptString(Buffer.from(config.passwordEnc, "base64"));
+    } catch {
+      runtimePassword = "";
+      config.passwordEnc = "";
+    }
+  }
+}
+
+function saveConfigFile() {
+  try {
+    const file = configPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(config, null, 2), { mode: 0o600 });
+    try {
+      fs.chmodSync(file, 0o600);
+    } catch {
+      // Windows negeert chmod; de map van userData is al per gebruiker.
+    }
+  } catch (err) {
+    console.error("[printstation] config opslaan mislukt:", err instanceof Error ? err.message : err);
+  }
+}
+
+function pruneCache() {
+  try {
+    fs.rmSync(cacheDir(), { recursive: true, force: true });
+  } catch {
+    // Best effort: oude PDF's zijn geen reden om de app niet te starten.
+  }
+}
+
+function publicConfig() {
+  return {
+    backendUrl: config.backendUrl,
+    invoicePrinter: config.invoicePrinter,
+    labelPrinter: config.labelPrinter,
+    autoPrint: config.autoPrint,
+    openInChrome: config.openInChrome,
+    autoStart: config.autoStart,
+    printSettings: normalizePrintSettings(config.printSettings),
+    hasPassword: Boolean(runtimePassword),
+    passwordStored: Boolean(config.passwordEnc),
+  };
+}
+
+function publicJob(job) {
+  if (!job) return null;
+  return {
+    id: job.id,
+    orderNumber: job.orderNumber,
+    createdAt: job.createdAt,
+    status: job.status,
+    statusMessage: job.statusMessage,
+    printedAt: job.printedAt,
+    openedAt: job.openedAt || null,
+  };
+}
+
+function buildState() {
+  return {
+    config: publicConfig(),
+    connection: { ...connection },
+    jobs: { invoice: publicJob(jobs.invoice), label: publicJob(jobs.label) },
+    events: events.slice(),
+    platform: process.platform,
+    appVersion: app.getVersion(),
+  };
+}
+
+function broadcast() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("state-update", buildState());
+  }
+}
+
+function addEvent(text, tone = "info", kind = "system") {
+  events.unshift({
+    id: `${Date.now()}-${events.length}`,
+    time: new Date().toISOString(),
+    text,
+    tone,
+    kind,
+  });
+  events = events.slice(0, MAX_EVENTS);
+}
+
+function setConnection(state, message) {
+  const changed = connection.state !== state || connection.message !== message;
+  connection = {
+    state,
+    message,
+    lastCheckedAt: state === "connected" ? new Date().toISOString() : connection.lastCheckedAt,
+  };
+  return changed;
+}
+
+function authHeaders(extra = {}) {
+  return { "x-admin-password": runtimePassword || "", ...extra };
+}
+
+async function fetchWithTimeout(url, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function normalizeJob(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = normalizeId(raw.id);
+  if (!id) return null;
+  return {
+    id,
+    orderNumber: String(raw.orderNumber || `#${id}`),
+    createdAt: raw.createdAt ? String(raw.createdAt) : null,
+  };
+}
+
+function makeJob(incoming, status) {
+  return {
+    id: incoming.id,
+    orderNumber: incoming.orderNumber,
+    createdAt: incoming.createdAt,
+    status,
+    statusMessage: "",
+    printedAt: null,
+    openedAt: null,
+  };
+}
+
+function processIncoming(kind, rawJob, isBaseline) {
+  const incoming = normalizeJob(rawJob);
+  const seenKey = kind === "invoice" ? "seenInvoiceId" : "seenLabelId";
+  const previous = jobs[kind];
+
+  if (isBaseline) {
+    if (incoming) {
+      config[seenKey] = incoming.id;
+      jobs[kind] = makeJob(incoming, "idle");
+      return { changed: true, isNew: false };
+    }
+    jobs[kind] = null;
+    return { changed: previous !== null, isNew: false };
+  }
+
+  if (!incoming) {
+    const changed = previous !== null;
+    jobs[kind] = null;
+    return { changed, isNew: false };
+  }
+
+  const seen = normalizeId(config[seenKey]);
+  if (seen !== null && incoming.id === seen) {
+    if (!previous || previous.id !== incoming.id) {
+      jobs[kind] = makeJob(incoming, "idle");
+      return { changed: true, isNew: false };
+    }
+    return { changed: false, isNew: false };
+  }
+
+  config[seenKey] = incoming.id;
+  jobs[kind] = makeJob(incoming, "new");
+  addEvent(`Nieuwe ${jobLabel(kind).toLowerCase()}: ${incoming.orderNumber}`, "info", kind);
+  return { changed: true, isNew: true, job: jobs[kind] };
+}
+
+async function pollOnce() {
+  if (pollInFlight) return;
+  pollInFlight = true;
+  const epoch = stateEpoch;
+
+  try {
+    if (!runtimePassword) {
+      const changed = setConnection("unauthorized", "Adminwachtwoord ontbreekt");
+      if (changed) broadcast();
+      return;
+    }
+
+    let res;
+    try {
+      res = await fetchWithTimeout(`${config.backendUrl}/api/print-mobile/pending`, {
+        headers: authHeaders({ Accept: "application/json" }),
+      });
+    } catch {
+      if (epoch !== stateEpoch) return;
+      if (setConnection("disconnected", "Geen verbinding met de backend")) broadcast();
+      return;
+    }
+    if (epoch !== stateEpoch) return;
+
+    if (res.status === 401 || res.status === 403) {
+      if (setConnection("unauthorized", "Adminwachtwoord onjuist")) broadcast();
+      return;
+    }
+    if (!res.ok) {
+      if (setConnection("error", `Backend gaf HTTP ${res.status}`)) broadcast();
+      return;
+    }
+
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      if (epoch !== stateEpoch) return;
+      if (setConnection("error", "Ongeldig antwoord van de backend")) broadcast();
+      return;
+    }
+    if (epoch !== stateEpoch) return;
+
+    connection = {
+      state: "connected",
+      message: "Verbonden",
+      lastCheckedAt: new Date().toISOString(),
+    };
+
+    const isBaseline = baselinePending;
+    const invoiceResult = processIncoming("invoice", data.invoice, isBaseline);
+    const labelResult = processIncoming("label", data.label, isBaseline);
+    if (isBaseline) baselinePending = false;
+
+    if (invoiceResult.changed || labelResult.changed || isBaseline) saveConfigFile();
+    broadcast();
+
+    if (!isBaseline) {
+      if (invoiceResult.isNew) scheduleNewJobAction("invoice", jobs.invoice);
+      if (labelResult.isNew) scheduleNewJobAction("label", jobs.label);
+    }
+  } finally {
+    pollInFlight = false;
+  }
+}
+
+function scheduleNewJobAction(kind, job) {
+  if (!job) return;
+  if (config.openInChrome) {
+    const openKey = `${kind}:${job.id}`;
+    if (openAttempted.has(openKey)) return;
+    openAttempted.add(openKey);
+    void openJobInChrome(kind, job.id);
+    return;
+  }
+  const printer = kind === "invoice" ? config.invoicePrinter : config.labelPrinter;
+  if (!config.autoPrint) {
+    notify(`Nieuwe ${jobLabel(kind).toLowerCase()} klaar`, `${job.orderNumber} — automatisch printen staat uit.`);
+    return;
+  }
+  if (!printer) {
+    notify(
+      `Nieuwe ${jobLabel(kind).toLowerCase()} klaar`,
+      `${job.orderNumber} — kies eerst een printer in de instellingen.`
+    );
+    return;
+  }
+  const key = `${kind}:${job.id}`;
+  if (autoAttempted.has(key)) return;
+  autoAttempted.add(key);
+  void printJobInternal(kind, job.id);
+}
+
+function chromeCandidates() {
+  if (process.platform === "win32") {
+    const candidates = [];
+    if (process.env.LOCALAPPDATA) {
+      candidates.push(path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"));
+    }
+    if (process.env.PROGRAMFILES) {
+      candidates.push(path.join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe"));
+    }
+    if (process.env["PROGRAMFILES(X86)"]) {
+      candidates.push(path.join(process.env["PROGRAMFILES(X86)"], "Google", "Chrome", "Application", "chrome.exe"));
+    }
+    return candidates;
+  }
+  if (process.platform === "darwin") {
+    return [
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      path.join(app.getPath("home"), "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+    ];
+  }
+  return ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/snap/bin/chromium"];
+}
+
+function findChromeExecutable() {
+  for (const candidate of chromeCandidates()) {
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {
+      // Probeer de volgende locatie.
+    }
+  }
+  return null;
+}
+
+function launchInChrome(filePath) {
+  return new Promise((resolve, reject) => {
+    const chromePath = findChromeExecutable();
+    if (!chromePath) {
+      reject(new Error("Google Chrome is niet gevonden op deze computer."));
+      return;
+    }
+
+    let settled = false;
+    let child;
+    try {
+      child = spawn(chromePath, ["--new-window", pathToFileURL(filePath).href], {
+        detached: true,
+        stdio: "ignore",
+      });
+    } catch (err) {
+      reject(new Error(`Google Chrome openen mislukt: ${err.message}`));
+      return;
+    }
+
+    child.once("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`Google Chrome openen mislukt: ${err.message}`));
+    });
+    child.once("spawn", () => {
+      if (settled) return;
+      settled = true;
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+async function openJobInChrome(kind, jobId) {
+  if (!isKind(kind)) return { ok: false, error: "Onbekend documenttype." };
+  const job = jobs[kind];
+  if (!job || job.id !== normalizeId(jobId)) {
+    return { ok: false, error: "Deze opdracht is niet meer actueel." };
+  }
+  if (!runtimePassword) return { ok: false, error: "Stel eerst het adminwachtwoord in." };
+  if (openingLocks.has(kind)) return { ok: false, error: "Deze opdracht wordt al geopend." };
+
+  const previousStatus = job.status;
+  openingLocks.add(kind);
+  job.status = "opening";
+  job.statusMessage = "";
+  broadcast();
+
+  try {
+    const { filePath } = await downloadJobPdf(kind, job.id);
+    await launchInChrome(filePath);
+    if (jobs[kind] && jobs[kind].id === job.id && previousStatus !== "printed") {
+      job.status = "opened";
+      job.openedAt = new Date().toISOString();
+      job.statusMessage = "Geopend in Google Chrome.";
+    }
+    addEvent(`${jobLabel(kind)} ${job.orderNumber} geopend in Google Chrome.`, "success", kind);
+    broadcast();
+    return { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (jobs[kind] && jobs[kind].id === job.id && previousStatus !== "printed") {
+      job.status = "error";
+      job.statusMessage = message;
+      addEvent(`Openen van ${jobLabel(kind).toLowerCase()} ${job.orderNumber} mislukt.`, "error", kind);
+    }
+    broadcast();
+    notify("Openen in Chrome mislukt", `${jobLabel(kind)} ${job.orderNumber}: ${message}`);
+    return { ok: false, error: message };
+  } finally {
+    openingLocks.delete(kind);
+  }
+}
+
+function notify(title, body) {
+  try {
+    if (Notification.isSupported()) {
+      new Notification({ title, body, icon: iconPath("icon.png") }).show();
+    }
+  } catch {
+    // Een melding mag het printen nooit blokkeren.
+  }
+}
+
+async function downloadJobPdf(kind, id) {
+  const safeId = normalizeId(id);
+  if (!safeId) throw new Error("Ongeldige printopdracht.");
+  const res = await fetchWithTimeout(`${config.backendUrl}/api/print-mobile/${safeId}/pdf`, {
+    headers: authHeaders({ Accept: "application/pdf" }),
+  });
+  if (res.status === 401 || res.status === 403) throw new Error("Adminwachtwoord onjuist.");
+  if (!res.ok) throw new Error(`PDF ophalen mislukt (HTTP ${res.status}).`);
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (!buffer.length) throw new Error("De PDF is leeg.");
+  await fs.promises.mkdir(cacheDir(), { recursive: true });
+  const filePath = path.join(cacheDir(), `${kind}-${safeId}.pdf`);
+  await fs.promises.writeFile(filePath, buffer);
+  return { filePath, buffer };
+}
+
+function printFailureMessage(reason) {
+  switch (String(reason || "").toLowerCase()) {
+    case "cancelled":
+    case "canceled":
+      return "Afdrukken is geannuleerd.";
+    case "invalid_printer":
+    case "printer_unavailable":
+      return "Printer niet gevonden. Controleer de printerkeuze in de instellingen.";
+    case "no_printers":
+      return "Geen printer gevonden op dit systeem.";
+    default:
+      return `Afdrukken mislukt${reason ? ` (${reason})` : ""}.`;
+  }
+}
+
+async function printPdfFile(filePath, printerName, kind, settings) {
+  if (process.platform === "darwin") {
+    // Zelfde route als het bewezen Mac-script: CUPS lp. De labelrotatie zit
+    // al in de PDF (/Rotate); de gekozen printinstellingen gaan als lp-opties mee.
+    try {
+      const args = buildLpArgs(filePath, printerName, kind, settings);
+      const { stdout } = await execFileAsync("lp", args, { timeout: 30000 });
+      return { method: "lp", detail: String(stdout || "").trim() };
+    } catch (err) {
+      const detail = String(err.stderr || err.message || "").trim();
+      throw new Error(`lp-fout: ${detail.slice(0, 300) || "onbekende fout"}`);
+    }
+  }
+  return printWithElectron(filePath, printerName, kind, settings);
+}
+
+function printWithElectron(filePath, printerName, kind, settings) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const win = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        plugins: true,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        if (!win.isDestroyed()) win.destroy();
+      } catch {
+        // ignore
+      }
+      fn(arg);
+    };
+
+    const timer = setTimeout(() => finish(reject, new Error("Printen duurde te lang.")), 45000);
+
+    win.webContents.once("did-fail-load", (_event, _code, desc) => {
+      finish(reject, new Error(`PDF laden mislukt: ${desc}`));
+    });
+    win.webContents.once("did-finish-load", () => {
+      setTimeout(() => {
+        if (settled || win.isDestroyed()) return;
+        win.webContents.print(
+          buildElectronPrintOptions(printerName, kind, settings),
+          (success, failureReason) => {
+            if (success) return finish(resolve, { method: "electron" });
+            finish(reject, new Error(printFailureMessage(failureReason)));
+          }
+        );
+      }, 900);
+    });
+    win.loadFile(filePath).catch((err) => finish(reject, new Error(`PDF laden mislukt: ${err.message}`)));
+  });
+}
+
+async function printJobInternal(kind, jobId) {
+  if (!isKind(kind)) return { ok: false, error: "Onbekend documenttype." };
+  if (!runtimePassword) return { ok: false, error: "Stel eerst het adminwachtwoord in." };
+  const job = jobs[kind];
+  if (!job || job.id !== normalizeId(jobId)) {
+    return { ok: false, error: "Deze opdracht is niet meer actueel." };
+  }
+  const printer = kind === "invoice" ? config.invoicePrinter : config.labelPrinter;
+  if (!printer) return { ok: false, error: "Kies eerst een printer in de instellingen." };
+  const settings = kind === "invoice" ? config.printSettings.invoice : config.printSettings.label;
+  if (printingLocks.has(kind)) return { ok: false, error: "Er loopt al een printopdracht voor dit document." };
+
+  printingLocks.add(kind);
+  job.status = "printing";
+  job.statusMessage = "";
+  broadcast();
+
+  try {
+    const { filePath } = await downloadJobPdf(kind, job.id);
+    await printPdfFile(filePath, printer, kind, settings);
+    job.status = "printed";
+    job.statusMessage = `Geprint naar ${printer}.`;
+    job.printedAt = new Date().toISOString();
+    addEvent(`${jobLabel(kind)} ${job.orderNumber} geprint naar ${printer}.`, "success", kind);
+    broadcast();
+    return { ok: true, printer };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    job.status = "error";
+    job.statusMessage = message;
+    addEvent(`Printen van ${jobLabel(kind).toLowerCase()} ${job.orderNumber} mislukt.`, "error", kind);
+    broadcast();
+    notify("Printen mislukt", `${jobLabel(kind)} ${job.orderNumber}: ${message}`);
+    return { ok: false, error: message };
+  } finally {
+    printingLocks.delete(kind);
+  }
+}
+
+async function listPrinters() {
+  if (process.platform === "darwin") {
+    try {
+      const [all, defaultResult] = await Promise.all([
+        execFileAsync("lpstat", ["-a"], { timeout: 8000 }),
+        execFileAsync("lpstat", ["-d"], { timeout: 8000 }).catch(() => ({ stdout: "" })),
+      ]);
+      const defaultMatch = String(defaultResult.stdout || "").match(/:\s*(\S+)\s*$/m);
+      const defaultName = defaultMatch ? defaultMatch[1] : "";
+      const names = String(all.stdout || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim().split(/\s+/)[0])
+        .filter(Boolean);
+      if (names.length) {
+        return {
+          ok: true,
+          printers: names.map((name) => ({
+            name,
+            displayName: name,
+            isDefault: name === defaultName,
+          })),
+        };
+      }
+    } catch {
+      // Val terug op de Electron-printerlijst.
+    }
+  }
+
+  try {
+    if (!mainWindow || mainWindow.isDestroyed()) return { ok: true, printers: [] };
+    const list = await mainWindow.webContents.getPrintersAsync();
+    return {
+      ok: true,
+      printers: (list || []).map((p) => ({
+        name: String(p.name || ""),
+        displayName: String(p.displayName || p.name || ""),
+        isDefault: Boolean(p.isDefault),
+      })).filter((p) => p.name),
+    };
+  } catch {
+    return { ok: false, error: "Printers ophalen mislukt.", printers: [] };
+  }
+}
+
+async function getPreview(kind, jobId) {
+  if (!isKind(kind)) return { ok: false, error: "Onbekend documenttype." };
+  const id = normalizeId(jobId);
+  if (!id) return { ok: false, error: "Ongeldige printopdracht." };
+  if (!runtimePassword) return { ok: false, error: "Stel eerst het adminwachtwoord in." };
+
+  const key = `${kind}:${id}`;
+  if (previewCache.has(key)) return { ok: true, dataUrl: previewCache.get(key) };
+
+  try {
+    const res = await fetchWithTimeout(
+      `${config.backendUrl}/api/print-mobile/${id}/pdf?format=label-image`,
+      { headers: authHeaders({ Accept: "image/png" }) }
+    );
+    if (res.status === 401 || res.status === 403) return { ok: false, error: "Adminwachtwoord onjuist." };
+    if (!res.ok) return { ok: false, error: `Voorbeeld laden mislukt (HTTP ${res.status}).` };
+    const contentType = (res.headers.get("content-type") || "image/png").split(";")[0].trim();
+    if (!contentType.startsWith("image/")) return { ok: false, error: "De backend gaf geen afbeelding terug." };
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (!buffer.length) return { ok: false, error: "Het voorbeeld is leeg." };
+
+    for (const oldKey of previewCache.keys()) {
+      if (oldKey.startsWith(`${kind}:`)) previewCache.delete(oldKey);
+    }
+    const dataUrl = `data:${contentType};base64,${buffer.toString("base64")}`;
+    previewCache.set(key, dataUrl);
+    return { ok: true, dataUrl };
+  } catch {
+    return { ok: false, error: "Geen verbinding met de backend." };
+  }
+}
+
+async function openJobPdf(kind, jobId) {
+  if (!isKind(kind)) return { ok: false, error: "Onbekend documenttype." };
+  const job = jobs[kind];
+  if (!job || job.id !== normalizeId(jobId)) return { ok: false, error: "Deze opdracht is niet meer actueel." };
+  if (!runtimePassword) return { ok: false, error: "Stel eerst het adminwachtwoord in." };
+  try {
+    if (config.openInChrome) return openJobInChrome(kind, job.id);
+    const { filePath } = await downloadJobPdf(kind, job.id);
+    const openError = await shell.openPath(filePath);
+    if (openError) return { ok: false, error: `PDF kon niet worden geopend: ${openError}` };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function sendTestOrder() {
+  if (!runtimePassword) return { ok: false, error: "Sla eerst het adminwachtwoord op." };
+  try {
+    const res = await fetchWithTimeout(`${config.backendUrl}/api/print-mobile/trigger-sandbox-test`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      data = {};
+    }
+    if (!res.ok) {
+      return { ok: false, error: data.error || `Backend gaf HTTP ${res.status}.` };
+    }
+    addEvent(`Testbestelling ${data.orderNumber || ""} aangemaakt.`, "info", "system");
+    broadcast();
+    setTimeout(() => void pollOnce(), 300);
+    return {
+      ok: true,
+      orderNumber: data.orderNumber || "",
+      invoiceJobId: data.invoiceJobId ?? null,
+      labelJobId: data.labelJobId ?? null,
+    };
+  } catch (err) {
+    if (err && err.name === "AbortError") return { ok: false, error: "De backend reageerde niet op tijd." };
+    return { ok: false, error: "Geen verbinding met de backend." };
+  }
+}
+
+async function saveSettings(input) {
+  const data = input && typeof input === "object" ? input : {};
+  const urlResult = normalizeBackendUrl(data.backendUrl);
+  if (!urlResult.ok) return { ok: false, error: urlResult.error };
+
+  const newPassword = typeof data.password === "string" ? data.password : "";
+  if (!newPassword && !runtimePassword) return { ok: false, error: "Vul het adminwachtwoord in." };
+  if (newPassword.length > 1000) return { ok: false, error: "Het wachtwoord is te lang." };
+
+  const nextInvoicePrinter = String(data.invoicePrinter ?? "").trim().slice(0, 200);
+  const nextLabelPrinter = String(data.labelPrinter ?? "").trim().slice(0, 200);
+  const urlChanged = urlResult.url !== config.backendUrl;
+  const credentialsChanged = Boolean(newPassword);
+
+  if (urlChanged) {
+    config.seenInvoiceId = null;
+    config.seenLabelId = null;
+    baselinePending = true;
+    jobs = { invoice: null, label: null };
+    previewCache.clear();
+    autoAttempted.clear();
+    openAttempted.clear();
+    addEvent("Backend-URL gewijzigd. Wachten op de eerstvolgende opdracht.", "info", "system");
+  }
+
+  config.backendUrl = urlResult.url;
+  config.invoicePrinter = nextInvoicePrinter;
+  config.labelPrinter = nextLabelPrinter;
+  config.openInChrome = Boolean(data.openInChrome);
+  config.autoPrint = config.openInChrome ? false : Boolean(data.autoPrint);
+  config.autoStart = Boolean(data.autoStart);
+
+  let passwordPersisted = Boolean(config.passwordEnc);
+  if (newPassword) {
+    runtimePassword = newPassword;
+    if (safeStorage.isEncryptionAvailable()) {
+      config.passwordEnc = safeStorage.encryptString(newPassword).toString("base64");
+      passwordPersisted = true;
+    } else {
+      config.passwordEnc = "";
+      passwordPersisted = false;
+    }
+  }
+
+  if (urlChanged || credentialsChanged) {
+    stateEpoch += 1;
+    connection = { state: "connecting", message: "Verbinden...", lastCheckedAt: null };
+  }
+
+  try {
+    app.setLoginItemSettings({ openAtLogin: config.autoStart });
+  } catch {
+    // Auto-start is een gemak; opslaan mag daar niet op stuklopen.
+  }
+
+  saveConfigFile();
+  broadcast();
+  setTimeout(() => void pollOnce(), 50);
+
+  return { ok: true, passwordStored: passwordPersisted, state: buildState() };
+}
+
+function savePrintSettings(input) {
+  config.printSettings = normalizePrintSettings(input);
+  saveConfigFile();
+  broadcast();
+  return { ok: true, state: buildState() };
+}
+
+function registerIpc() {
+  ipcMain.handle("state:get", () => buildState());
+
+  ipcMain.handle("config:save", async (_event, data) => saveSettings(data));
+
+  ipcMain.handle("print-settings:save", async (_event, data) => savePrintSettings(data));
+
+  ipcMain.handle("printers:list", async () => listPrinters());
+
+  ipcMain.handle("jobs:preview", async (_event, payload) => {
+    const data = payload && typeof payload === "object" ? payload : {};
+    return getPreview(data.kind, data.id);
+  });
+
+  ipcMain.handle("jobs:print", async (_event, payload) => {
+    const data = payload && typeof payload === "object" ? payload : {};
+    return printJobInternal(data.kind, data.id);
+  });
+
+  ipcMain.handle("jobs:open", async (_event, payload) => {
+    const data = payload && typeof payload === "object" ? payload : {};
+    return openJobPdf(data.kind, data.id);
+  });
+
+  ipcMain.handle("print:test-order", async () => sendTestOrder());
+
+  ipcMain.handle("app:refresh", async () => {
+    await pollOnce();
+    return buildState();
+  });
+}
+
+function showWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+  }
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1120,
+    height: 820,
+    minWidth: 860,
+    minHeight: 640,
+    backgroundColor: "#f7f7f7",
+    title: APP_NAME,
+    icon: iconPath("icon.png"),
+    show: false,
+    autoHideMenuBar: process.platform !== "darwin",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.loadFile(path.join(__dirname, "renderer", "index.html"));
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!String(url).startsWith("file://")) event.preventDefault();
+  });
+
+  mainWindow.on("close", (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+}
+
+function createTray() {
+  try {
+    let image = nativeImage.createFromPath(iconPath("icon.png"));
+    if (image.isEmpty()) image = nativeImage.createFromPath(iconPath("icon.ico"));
+    if (image.isEmpty()) return;
+    image = image.resize({ width: process.platform === "darwin" ? 18 : 16, height: process.platform === "darwin" ? 18 : 16 });
+
+    tray = new Tray(image);
+    tray.setToolTip(APP_NAME);
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "Openen", click: showWindow },
+        { type: "separator" },
+        {
+          label: "Afsluiten",
+          click: () => {
+            isQuitting = true;
+            app.quit();
+          },
+        },
+      ])
+    );
+    tray.on("click", showWindow);
+  } catch {
+    // Op een systeem zonder systeemvak blijft de app gewoon werken.
+  }
+}
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollOnce();
+  pollTimer = setInterval(() => void pollOnce(), POLL_INTERVAL_MS);
+}
+
+async function startApp() {
+  if (process.platform === "win32") app.setAppUserModelId(APP_ID);
+
+  loadConfig();
+  baselinePending =
+    normalizeId(config.seenInvoiceId) === null && normalizeId(config.seenLabelId) === null;
+  pruneCache();
+
+  try {
+    app.setLoginItemSettings({ openAtLogin: config.autoStart });
+  } catch {
+    // negeren
+  }
+
+  registerIpc();
+  createWindow();
+  createTray();
+  startPolling();
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => showWindow());
+  app.whenReady().then(startApp).catch((err) => {
+    console.error("[printstation] starten mislukt:", err instanceof Error ? err.message : err);
+    app.quit();
+  });
+}
+
+app.on("before-quit", () => {
+  isQuitting = true;
+  if (pollTimer) clearInterval(pollTimer);
+});
+
+app.on("window-all-closed", () => {
+  // De app blijft op de achtergrond draaien voor automatisch printen.
+});
+
+app.on("activate", () => {
+  showWindow();
+});
