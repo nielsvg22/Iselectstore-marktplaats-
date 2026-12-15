@@ -294,6 +294,10 @@ function showSummary(sheet, naturalMm) {
   addChip("Papier: " + paperName(job.kind, settings, sheet, naturalMm));
   addChip("Afdrukstand: " + orientationText);
   if (job.kind === "label" && settings.rotation) addChip("Labelrotatie: " + settings.rotation + "°");
+  if (job.kind === "label") {
+    const density = [50, 60, 70, 80, 90, 100].includes(Number(settings.printDensity)) ? Number(settings.printDensity) : 100;
+    if (density < 100) addChip("Printdichtheid: " + density + "%");
+  }
   addChip("Exemplaren: " + copies + (copies > 1 ? " (herhaald in document)" : ""));
   if (job.kind === "invoice") {
     const duplex = duplexLabel(settings.duplex);
@@ -342,6 +346,9 @@ async function boot() {
     statusEl.textContent = "PDF wordt voorbereid...";
     const scale = RENDER_DPI / 72;
     const targetLandscape = sheet.width > sheet.height;
+    const printDensity = job.kind === "label" && [50, 60, 70, 80, 90, 100].includes(Number(settings.printDensity))
+      ? Number(settings.printDensity)
+      : 100;
     const pageImages = [];
     for (let number = 1; number <= pdf.numPages; number += 1) {
       const page = number === 1 ? firstPage : await pdf.getPage(number);
@@ -357,6 +364,17 @@ async function boot() {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+      if (printDensity < 100) {
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const pixels = imageData.data;
+        const factor = printDensity / 100;
+        for (let i = 0; i < pixels.length; i += 4) {
+          pixels[i] = 255 - Math.round((255 - pixels[i]) * factor);
+          pixels[i + 1] = 255 - Math.round((255 - pixels[i + 1]) * factor);
+          pixels[i + 2] = 255 - Math.round((255 - pixels[i + 2]) * factor);
+        }
+        ctx.putImageData(imageData, 0, 0);
+      }
       pageImages.push(canvas.toDataURL("image/png"));
     }
 

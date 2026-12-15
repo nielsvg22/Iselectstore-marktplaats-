@@ -37,6 +37,7 @@ const REQUEST_TIMEOUT_MS = 15000;
 const MAX_EVENTS = 6;
 const INVOICE_PAPER_SIZES = new Set(["A4", "A5", "A6", "Letter", "Legal", "custom"]);
 const LABEL_PAPER_SIZES = new Set(["default", "100x150", "4x6", "A6", "custom"]);
+const PRINT_DENSITIES = new Set([100, 90, 80, 70, 60, 50]);
 const PRINT_ORIENTATIONS = new Set(["auto", "portrait", "landscape"]);
 const DUPLEX_MODES = new Set(["default", "simplex", "longEdge", "shortEdge"]);
 const PAPER_DEFS = {
@@ -112,6 +113,7 @@ function defaultPrintSettings() {
       customHeightMm: 150,
       orientation: "auto",
       rotation: 0,
+      printDensity: 100,
       copies: 1,
     },
   };
@@ -153,6 +155,7 @@ function normalizePrintSettings(raw) {
       customHeightMm: clampDecimal(lab.customHeightMm, 20, 300, defaults.label.customHeightMm),
       orientation: PRINT_ORIENTATIONS.has(lab.orientation) ? lab.orientation : defaults.label.orientation,
       rotation: [90, 180, 270].includes(Number(lab.rotation)) ? Number(lab.rotation) : 0,
+      printDensity: PRINT_DENSITIES.has(Number(lab.printDensity)) ? Number(lab.printDensity) : defaults.label.printDensity,
       copies: clampInt(lab.copies, 1, 10, defaults.label.copies),
     },
   };

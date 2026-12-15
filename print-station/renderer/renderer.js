@@ -542,6 +542,7 @@ function defaultPrintSettings() {
       customHeightMm: 150,
       orientation: "auto",
       rotation: 0,
+      printDensity: 100,
       copies: 1,
     },
   };
@@ -621,6 +622,9 @@ function resolvePreviewSheet(kind, rawSettings) {
     orientation: explicit ? settings.orientation : "auto",
     rotation,
     duplex,
+    printDensity: kind === "label" && [50, 60, 70, 80, 90, 100].includes(Number(settings.printDensity))
+      ? Number(settings.printDensity)
+      : 100,
     copies: Math.min(10, Math.max(1, Math.round(Number(settings.copies) || 1))),
     customWidthMm: Number(settings.customWidthMm),
     customHeightMm: Number(settings.customHeightMm),
@@ -657,6 +661,10 @@ function previewSummary(kind, sheet) {
   if (kind === "invoice" && duplexNames[sheet.duplex]) {
     parts.push(duplexShort[sheet.duplex]);
     longParts.push(duplexNames[sheet.duplex]);
+  }
+  if (kind === "label" && sheet.printDensity < 100) {
+    parts.push(`druk ${sheet.printDensity}%`);
+    longParts.push(`Printdichtheid ${sheet.printDensity}%`);
   }
   return { short: parts.join(" · "), long: longParts.join(" · ") };
 }
@@ -729,6 +737,7 @@ function readPrintSettingsForm() {
       customHeightMm: Number($("printLabelHeight").value),
       orientation: $("printLabelOrientation").value,
       rotation: Number($("printLabelRotation").value),
+      printDensity: Number($("printLabelDensity").value),
       copies: Number($("printLabelCopies").value),
     },
   };
@@ -798,6 +807,7 @@ function populatePrintSettings() {
   $("printLabelHeight").value = lab.customHeightMm ?? defaults.label.customHeightMm;
   $("printLabelOrientation").value = lab.orientation || defaults.label.orientation;
   $("printLabelRotation").value = String(lab.rotation || 0);
+  $("printLabelDensity").value = String(lab.printDensity || defaults.label.printDensity);
   $("printLabelCopies").value = lab.copies || defaults.label.copies;
 
   toggleCustomSizeRows();
@@ -872,6 +882,7 @@ async function handleSavePrintSettings(event) {
         customHeightMm: labelHeight || 150,
         orientation: $("printLabelOrientation").value,
         rotation: Number($("printLabelRotation").value),
+        printDensity: Number($("printLabelDensity").value),
         copies: copies($("printLabelCopies").value),
       },
     });

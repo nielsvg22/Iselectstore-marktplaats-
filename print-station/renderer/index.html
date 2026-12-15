@@ -460,6 +460,18 @@
           <span class="fieldLabel">Exemplaren</span>
           <input id="printLabelCopies" class="input" type="number" min="1" max="10" step="1" inputmode="numeric">
         </label>
+        <label class="field">
+          <span class="fieldLabel">Printdichtheid</span>
+          <select id="printLabelDensity" class="input select">
+            <option value="100">100% — Normaal</option>
+            <option value="90">90% — Iets lichter</option>
+            <option value="80">80% — Lichter</option>
+            <option value="70">70% — Extra licht</option>
+            <option value="60">60% — Zeer licht</option>
+            <option value="50">50% — Minst dicht</option>
+          </select>
+          <span class="fieldHint">Lager maakt de bedrukking lichter, bijvoorbeeld als het verzendlabel te dik gedrukt wordt en daardoor minder goed scant.</span>
+        </label>
       </section>
 
       <p class="fieldHint">Deze instellingen gelden bij het printen. De printer en het stuurprogramma moeten het gekozen formaat ondersteunen.</p>
