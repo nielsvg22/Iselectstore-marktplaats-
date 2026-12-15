@@ -1,6 +1,6 @@
 {
   "name": "iselectstore-printstation",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "iSelectStore Printstation: facturen en PostNL-labels printen op Mac en Windows.",
   "main": "main.js",
@@ -20,6 +20,7 @@
     "files": [
       "main.js",
       "chromePrintPage.js",
+      "windowsPrint.js",
       "preload.js",
       "renderer/**/*",
       "assets/**/*"

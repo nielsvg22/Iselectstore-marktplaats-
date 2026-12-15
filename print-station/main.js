@@ -25,6 +25,7 @@ const { execFile, spawn } = require("child_process");
 const { pathToFileURL } = require("url");
 const { promisify } = require("util");
 const { CHROME_PRINT_APP_JS, buildChromePrintHtml } = require("./chromePrintPage");
+const { buildWindowsPrintEncodedCommand } = require("./windowsPrint");
 
 const execFileAsync = promisify(execFile);
 
@@ -896,7 +897,148 @@ function printFailureMessage(reason) {
   }
 }
 
-async function printPdfFile(filePath, printerName, kind, settings) {
+function renderPdfForWindowsPrint(port, token) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    let win = null;
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        if (win && !win.isDestroyed()) win.destroy();
+      } catch {
+        // ignore
+      }
+      fn(arg);
+    };
+
+    timer = setTimeout(() => finish(reject, new Error("PDF voorbereiden duurde te lang.")), 45000);
+    win = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false,
+      },
+    });
+    win.webContents.once("did-fail-load", (_event, _code, desc) => {
+      finish(reject, new Error(`PDF laden mislukt: ${desc}`));
+    });
+    win.webContents.once("did-finish-load", async () => {
+      while (!settled) {
+        if (win.isDestroyed()) return;
+        try {
+          const result = await win.webContents.executeJavaScript("window.__printStationResult || null", true);
+          if (result) {
+            if (result.ok) return finish(resolve, result);
+            return finish(reject, new Error(result.error || "PDF kon niet worden weergegeven."));
+          }
+        } catch {
+          // De pagina is nog bezig met laden; probeer het opnieuw.
+        }
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 200));
+      }
+    });
+    win.loadURL(`http://127.0.0.1:${port}/p/${token}`).catch((err) => {
+      finish(reject, new Error(`PDF laden mislukt: ${err.message}`));
+    });
+  });
+}
+
+async function printPdfOnWindows(pdfBuffer, printerName, kind, settings) {
+  if (!fs.existsSync(path.join(PDFJS_DIR, "build", "pdf.min.mjs"))) {
+    throw new Error("Chrome-afdrukpagina ontbreekt. Voer 'npm install' uit in de map print-station.");
+  }
+
+  const renderToken = crypto.randomBytes(24).toString("hex");
+  chromePrintPages.set(renderToken, {
+    kind,
+    orderNumber: "",
+    pdfBuffer,
+    settings: JSON.parse(JSON.stringify(settings)),
+  });
+
+  let printDir = null;
+  try {
+    const port = await ensureChromePrintServer();
+    const rendered = await renderPdfForWindowsPrint(port, renderToken);
+    const pages = Array.isArray(rendered.pages) ? rendered.pages : [];
+    if (!pages.length) throw new Error("De PDF heeft geen pagina's.");
+    const sheet = rendered.sheet || {};
+    const width = Number(sheet.width);
+    const height = Number(sheet.height);
+    if (!(width > 0 && height > 0)) throw new Error("Papierformaat kon niet worden bepaald.");
+
+    printDir = path.join(cacheDir(), `windows-print-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`);
+    await fs.promises.mkdir(printDir, { recursive: true });
+    const imagePaths = [];
+    for (let index = 0; index < pages.length; index += 1) {
+      const match = /^data:image\/png;base64,(.+)$/s.exec(String(pages[index] || ""));
+      if (!match) throw new Error("PDF-pagina kon niet worden voorbereid.");
+      const imagePath = path.join(printDir, `page-${index + 1}.png`);
+      await fs.promises.writeFile(imagePath, Buffer.from(match[1], "base64"));
+      imagePaths.push(imagePath);
+    }
+
+    const configPath = path.join(printDir, "job.json");
+    const copies = Math.max(1, Math.min(10, Math.round(Number(settings && settings.copies) || 1)));
+    const duplex = kind === "invoice" && ["simplex", "longEdge", "shortEdge"].includes(settings && settings.duplex)
+      ? settings.duplex
+      : "default";
+    await fs.promises.writeFile(
+      configPath,
+      JSON.stringify({
+        printerName,
+        images: imagePaths,
+        paperWidthMm: Math.min(width, height),
+        paperHeightMm: Math.max(width, height),
+        landscape: width > height,
+        usePrinterDefaultPaper: kind === "label" && settings && settings.paperSize === "default",
+        copies,
+        duplex,
+      }),
+      "utf8"
+    );
+
+    const systemRoot = process.env.SystemRoot || process.env.WINDIR || "C:\\Windows";
+    const powershell = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    try {
+      await execFileAsync(
+        powershell,
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-EncodedCommand",
+          buildWindowsPrintEncodedCommand(configPath),
+        ],
+        { timeout: 90000, windowsHide: true, maxBuffer: 1024 * 1024 }
+      );
+    } catch (err) {
+      const detail = String((err && err.stderr) || (err && err.message) || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 300);
+      throw new Error(detail || "Windows-printen mislukt.");
+    }
+    return { method: "windows" };
+  } finally {
+    chromePrintPages.delete(renderToken);
+    if (printDir) {
+      try {
+        await fs.promises.rm(printDir, { recursive: true, force: true });
+      } catch {
+        // Opruimen mag het printen niet blokkeren.
+      }
+    }
+  }
+}
+
+async function printPdfFile(filePath, printerName, kind, settings, sourceBuffer) {
   if (process.platform === "darwin") {
     // Zelfde route als het bewezen Mac-script: CUPS lp. De labelrotatie zit
     // al in de PDF (/Rotate); de gekozen printinstellingen gaan als lp-opties mee.
@@ -908,6 +1050,10 @@ async function printPdfFile(filePath, printerName, kind, settings) {
       const detail = String(err.stderr || err.message || "").trim();
       throw new Error(`lp-fout: ${detail.slice(0, 300) || "onbekende fout"}`);
     }
+  }
+  if (process.platform === "win32") {
+    const buffer = sourceBuffer || (await fs.promises.readFile(filePath));
+    return printPdfOnWindows(buffer, printerName, kind, settings);
   }
   return printWithElectron(filePath, printerName, kind, settings);
 }
@@ -978,7 +1124,7 @@ async function printJobInternal(kind, jobId, productionJob) {
   try {
     const downloaded = await downloadJobPdf(kind, job.id, productionJob?.token);
     let filePath = downloaded.filePath;
-    if (kind === "label" && settings.rotation) {
+    if (process.platform !== "win32" && kind === "label" && settings.rotation) {
       const pdf = await PDFDocument.load(downloaded.buffer);
       for (const page of pdf.getPages()) {
         page.setRotation(degrees((page.getRotation().angle + settings.rotation) % 360));
@@ -986,7 +1132,7 @@ async function printJobInternal(kind, jobId, productionJob) {
       filePath = path.join(cacheDir(), `${productionJob ? "shopify-" : ""}label-${job.id}-rotate-${settings.rotation}.pdf`);
       await fs.promises.writeFile(filePath, await pdf.save());
     }
-    await printPdfFile(filePath, printer, kind, settings);
+    await printPdfFile(filePath, printer, kind, settings, downloaded.buffer);
     job.status = "printed";
     job.statusMessage = `Afdruktaak aangeboden aan ${printer}.`;
     job.printedAt = new Date().toISOString();

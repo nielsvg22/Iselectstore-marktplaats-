@@ -360,6 +360,12 @@ async function boot() {
       pageImages.push(canvas.toDataURL("image/png"));
     }
 
+    window.__printStationResult = {
+      ok: true,
+      sheet: { width: sheet.width, height: sheet.height, orientation: sheet.orientation },
+      pages: pageImages,
+    };
+
     const copies = Math.min(10, Math.max(1, Math.round(Number(settings.copies) || 1)));
     pagesEl.replaceChildren();
     for (let copy = 0; copy < copies; copy += 1) {
@@ -378,6 +384,7 @@ async function boot() {
     printBtn.addEventListener("click", function () { window.print(); });
   } catch (err) {
     console.error(err);
+    window.__printStationResult = { ok: false, error: "De PDF kon niet worden weergegeven." };
     statusEl.textContent = "Weergeven mislukt.";
     pagesEl.replaceChildren();
     const message = document.createElement("p");
