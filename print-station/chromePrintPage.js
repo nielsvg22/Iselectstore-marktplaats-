@@ -293,6 +293,7 @@ function showSummary(sheet, naturalMm) {
   summaryEl.replaceChildren();
   addChip("Papier: " + paperName(job.kind, settings, sheet, naturalMm));
   addChip("Afdrukstand: " + orientationText);
+  if (job.kind === "label" && settings.rotation) addChip("Labelrotatie: " + settings.rotation + "°");
   addChip("Exemplaren: " + copies + (copies > 1 ? " (herhaald in document)" : ""));
   if (job.kind === "invoice") {
     const duplex = duplexLabel(settings.duplex);
@@ -327,14 +328,16 @@ async function boot() {
       height: naturalViewport.height * MM_PER_PT,
     };
     const settings = job.settings || {};
-    const sheet = resolveSheet(job.kind, settings, naturalMm);
+    const explicitRotation = job.kind === "label" ? Number(settings.rotation) || 0 : 0;
+    const rotatedMm = explicitRotation % 180 ? { width: naturalMm.height, height: naturalMm.width } : naturalMm;
+    const sheet = resolveSheet(job.kind, settings, rotatedMm);
 
     const pageStyle = document.createElement("style");
     pageStyle.textContent = "@page { size: " + fmtMm(sheet.width) + "mm " + fmtMm(sheet.height) + "mm; margin: 0; }";
     document.head.appendChild(pageStyle);
     document.documentElement.style.setProperty("--sheet-w", fmtMm(sheet.width) + "mm");
     document.documentElement.style.setProperty("--sheet-h", fmtMm(sheet.height) + "mm");
-    showSummary(sheet, naturalMm);
+    showSummary(sheet, rotatedMm);
 
     statusEl.textContent = "PDF wordt voorbereid...";
     const scale = RENDER_DPI / 72;
@@ -344,8 +347,8 @@ async function boot() {
       const page = number === 1 ? firstPage : await pdf.getPage(number);
       const natural = page.getViewport({ scale: 1 });
       const pageLandscape = natural.width > natural.height;
-      let rotation = natural.rotation;
-      if (pageLandscape !== targetLandscape) rotation = (rotation + 90) % 360;
+      let rotation = (natural.rotation + explicitRotation) % 360;
+      if (!explicitRotation && pageLandscape !== targetLandscape) rotation = (rotation + 90) % 360;
       const viewport = page.getViewport({ scale: scale, rotation: rotation });
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.ceil(viewport.width));

@@ -17,6 +17,7 @@ const {
   shell,
 } = require("electron");
 const fs = require("fs");
+const { PDFDocument, degrees } = require("pdf-lib");
 const path = require("path");
 const crypto = require("crypto");
 const http = require("http");
@@ -106,6 +107,7 @@ function defaultPrintSettings() {
       customWidthMm: 100,
       customHeightMm: 150,
       orientation: "auto",
+      rotation: 0,
       copies: 1,
     },
   };
@@ -146,6 +148,7 @@ function normalizePrintSettings(raw) {
       customWidthMm: clampDecimal(lab.customWidthMm, 20, 300, defaults.label.customWidthMm),
       customHeightMm: clampDecimal(lab.customHeightMm, 20, 300, defaults.label.customHeightMm),
       orientation: PRINT_ORIENTATIONS.has(lab.orientation) ? lab.orientation : defaults.label.orientation,
+      rotation: [90, 180, 270].includes(Number(lab.rotation)) ? Number(lab.rotation) : 0,
       copies: clampInt(lab.copies, 1, 10, defaults.label.copies),
     },
   };
@@ -913,7 +916,16 @@ async function printJobInternal(kind, jobId) {
   broadcast();
 
   try {
-    const { filePath } = await downloadJobPdf(kind, job.id);
+    const downloaded = await downloadJobPdf(kind, job.id);
+    let filePath = downloaded.filePath;
+    if (kind === "label" && settings.rotation) {
+      const pdf = await PDFDocument.load(downloaded.buffer);
+      for (const page of pdf.getPages()) {
+        page.setRotation(degrees((page.getRotation().angle + settings.rotation) % 360));
+      }
+      filePath = path.join(cacheDir(), `label-${job.id}-rotate-${settings.rotation}.pdf`);
+      await fs.promises.writeFile(filePath, await pdf.save());
+    }
     await printPdfFile(filePath, printer, kind, settings);
     job.status = "printed";
     job.statusMessage = `Afdruktaak aangeboden aan ${printer}.`;

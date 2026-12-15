@@ -540,6 +540,7 @@ function defaultPrintSettings() {
       customWidthMm: 100,
       customHeightMm: 150,
       orientation: "auto",
+      rotation: 0,
       copies: 1,
     },
   };
@@ -569,7 +570,8 @@ function previewRoundMm(value) {
 function resolvePreviewSheet(kind, rawSettings) {
   const defaults = defaultPrintSettings()[kind];
   const settings = Object.assign({}, defaults, rawSettings || {});
-  const naturalLandscape = PREVIEW_NATURAL_LANDSCAPE[kind];
+  const rotation = kind === "label" ? Number(settings.rotation) || 0 : 0;
+  const naturalLandscape = rotation % 180 ? !PREVIEW_NATURAL_LANDSCAPE[kind] : PREVIEW_NATURAL_LANDSCAPE[kind];
   const minMm = kind === "invoice" ? 50 : 20;
   const maxMm = kind === "invoice" ? 500 : 300;
   let base;
@@ -616,6 +618,7 @@ function resolvePreviewSheet(kind, rawSettings) {
     height,
     paperSize: settings.paperSize,
     orientation: explicit ? settings.orientation : "auto",
+    rotation,
     duplex,
     copies: Math.min(10, Math.max(1, Math.round(Number(settings.copies) || 1))),
     customWidthMm: Number(settings.customWidthMm),
@@ -668,10 +671,11 @@ function renderSheetInto(kind, settings, dataUrl, elements, availableWidth, avai
   elements.sheet.style.height = `${pxHeight}px`;
   elements.sheet.classList.toggle("hasCopies", sheet.copies > 1);
 
-  const rotate = sheet.isLandscape !== PREVIEW_NATURAL_LANDSCAPE[kind];
+  const angle = sheet.rotation || (sheet.isLandscape !== PREVIEW_NATURAL_LANDSCAPE[kind] ? 90 : 0);
+  const rotate = angle % 180 !== 0;
   elements.page.style.width = `${rotate ? pxHeight : pxWidth}px`;
   elements.page.style.height = `${rotate ? pxWidth : pxHeight}px`;
-  elements.page.style.transform = rotate ? "translate(-50%, -50%) rotate(90deg)" : "translate(-50%, -50%)";
+  elements.page.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
 
   if (dataUrl) {
     if (elements.img.getAttribute("src") !== dataUrl) elements.img.src = dataUrl;
@@ -723,6 +727,7 @@ function readPrintSettingsForm() {
       customWidthMm: Number($("printLabelWidth").value),
       customHeightMm: Number($("printLabelHeight").value),
       orientation: $("printLabelOrientation").value,
+      rotation: Number($("printLabelRotation").value),
       copies: Number($("printLabelCopies").value),
     },
   };
@@ -791,6 +796,7 @@ function populatePrintSettings() {
   $("printLabelWidth").value = lab.customWidthMm ?? defaults.label.customWidthMm;
   $("printLabelHeight").value = lab.customHeightMm ?? defaults.label.customHeightMm;
   $("printLabelOrientation").value = lab.orientation || defaults.label.orientation;
+  $("printLabelRotation").value = String(lab.rotation || 0);
   $("printLabelCopies").value = lab.copies || defaults.label.copies;
 
   toggleCustomSizeRows();
@@ -864,6 +870,7 @@ async function handleSavePrintSettings(event) {
         customWidthMm: labelWidth || 100,
         customHeightMm: labelHeight || 150,
         orientation: $("printLabelOrientation").value,
+        rotation: Number($("printLabelRotation").value),
         copies: copies($("printLabelCopies").value),
       },
     });
