@@ -239,7 +239,7 @@
         <div class="toggleRow">
           <div>
             <div class="toggleTitle">Automatisch printen</div>
-            <div class="toggleDesc">Nieuwe opdrachten gaan direct naar de gekozen printers.</div>
+            <div class="toggleDesc">Nieuwe opdrachten waarvoor Chrome uit staat gaan direct naar de gekozen printers.</div>
           </div>
           <label class="switch">
             <input id="settingsAutoPrint" type="checkbox">
@@ -249,13 +249,24 @@
         </div>
         <div class="toggleRow">
           <div>
-            <div class="toggleTitle">Open in Chrome</div>
-            <div class="toggleDesc">Nieuwe en testopdrachten openen automatisch als PDF in Google Chrome. Er wordt niets geprint.</div>
+            <div class="toggleTitle">Open factuur in Chrome</div>
+            <div class="toggleDesc">Nieuwe facturen openen automatisch als PDF in Google Chrome in plaats van te printen.</div>
           </div>
           <label class="switch">
-            <input id="settingsOpenInChrome" type="checkbox">
+            <input id="settingsOpenInChromeInvoice" type="checkbox">
             <span class="switchSlider"></span>
-            <span class="srOnly">Open in Chrome</span>
+            <span class="srOnly">Open factuur in Chrome</span>
+          </label>
+        </div>
+        <div class="toggleRow">
+          <div>
+            <div class="toggleTitle">Open PostNL-label in Chrome</div>
+            <div class="toggleDesc">Nieuwe PostNL-labels openen automatisch als PDF in Google Chrome in plaats van te printen.</div>
+          </div>
+          <label class="switch">
+            <input id="settingsOpenInChromeLabel" type="checkbox">
+            <span class="switchSlider"></span>
+            <span class="srOnly">Open PostNL-label in Chrome</span>
           </label>
         </div>
         <div class="toggleRow">

@@ -249,7 +249,8 @@ function renderJob(kind, job) {
           : "Factuur printen";
   }
 
-  el.openBtn.textContent = cfg.openInChrome ? "Open in Chrome" : "Open PDF";
+  const useChrome = Boolean(cfg.openInChrome && cfg.openInChrome[kind]);
+  el.openBtn.textContent = useChrome ? "Open in Chrome" : "Open PDF";
   el.openBtn.disabled = !cfg.hasPassword || busy;
 
   const showError = job.status === "error" && Boolean(job.statusMessage);
@@ -292,11 +293,19 @@ function renderActivity(events) {
   }
 }
 
+function chromeSummary(cfg) {
+  const names = [];
+  if (cfg.openInChrome && cfg.openInChrome.invoice) names.push("factuur");
+  if (cfg.openInChrome && cfg.openInChrome.label) names.push("label");
+  return names;
+}
+
 function renderFooter() {
   const cfg = state.config;
   const autoReady = cfg.autoPrint && cfg.invoicePrinter && cfg.labelPrinter;
-  if (cfg.openInChrome) {
-    $("bottomAuto").textContent = "Open in Chrome actief";
+  const names = chromeSummary(cfg);
+  if (names.length) {
+    $("bottomAuto").textContent = `Open in Chrome: ${names.join(" + ")}${cfg.autoPrint ? " · printen aan" : ""}`;
     $("bottomAutoDot").classList.remove("off");
   } else {
     $("bottomAuto").textContent = !cfg.autoPrint
@@ -323,10 +332,11 @@ function applyState(next) {
   setConnectionUI(state.connection);
   updateNotice();
 
+  const chromeNames = chromeSummary(state.config);
   $("autoSummary").textContent = !state.config.hasPassword
     ? "Niet ingesteld"
-    : state.config.openInChrome
-      ? "Open in Chrome aan"
+    : chromeNames.length
+      ? `Open in Chrome: ${chromeNames.join(" + ")}`
       : state.config.autoPrint
         ? "Automatisch printen aan"
         : "Handmatig printen";
@@ -485,7 +495,8 @@ function populateSettings() {
     : "Adminwachtwoord";
   updatePasswordHint();
   $("settingsAutoPrint").checked = Boolean(cfg.autoPrint);
-  $("settingsOpenInChrome").checked = Boolean(cfg.openInChrome);
+  $("settingsOpenInChromeInvoice").checked = Boolean(cfg.openInChrome && cfg.openInChrome.invoice);
+  $("settingsOpenInChromeLabel").checked = Boolean(cfg.openInChrome && cfg.openInChrome.label);
   $("settingsAutoStart").checked = Boolean(cfg.autoStart);
   renderPrinterSelects({ invoice: cfg.invoicePrinter || "", label: cfg.labelPrinter || "" });
   updateTestButtonState();
@@ -693,7 +704,10 @@ async function handleSave(event) {
       invoicePrinter: $("settingsInvoicePrinter").value,
       labelPrinter: $("settingsLabelPrinter").value,
       autoPrint: $("settingsAutoPrint").checked,
-      openInChrome: $("settingsOpenInChrome").checked,
+      openInChrome: {
+        invoice: $("settingsOpenInChromeInvoice").checked,
+        label: $("settingsOpenInChromeLabel").checked,
+      },
       autoStart: $("settingsAutoStart").checked,
     });
 
@@ -829,12 +843,6 @@ function bindEvents() {
   $("refreshPrintersBtn").addEventListener("click", () => void loadPrinters());
   $("sendTestBtn").addEventListener("click", () => void handleSendTest());
 
-  $("settingsAutoPrint").addEventListener("change", () => {
-    if ($("settingsAutoPrint").checked) $("settingsOpenInChrome").checked = false;
-  });
-  $("settingsOpenInChrome").addEventListener("change", () => {
-    if ($("settingsOpenInChrome").checked) $("settingsAutoPrint").checked = false;
-  });
 
   for (const kind of ["invoice", "label"]) {
     ui[kind].printBtn.addEventListener("click", () => void handlePrint(kind));

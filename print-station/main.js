@@ -76,7 +76,7 @@ function defaultConfig() {
     invoicePrinter: "",
     labelPrinter: "",
     autoPrint: true,
-    openInChrome: false,
+    openInChrome: { invoice: false, label: false },
     autoStart: false,
     printSettings: defaultPrintSettings(),
     seenInvoiceId: null,
@@ -261,8 +261,12 @@ function loadConfig() {
   config.backendUrl = normalized.ok ? normalized.url : DEFAULT_BACKEND_URL;
   config.invoicePrinter = typeof config.invoicePrinter === "string" ? config.invoicePrinter : "";
   config.labelPrinter = typeof config.labelPrinter === "string" ? config.labelPrinter : "";
-  config.openInChrome = config.openInChrome === true;
-  config.autoPrint = config.openInChrome ? false : config.autoPrint !== false;
+  const storedOpenInChrome = config.openInChrome;
+  config.openInChrome = {
+    invoice: storedOpenInChrome === true || Boolean(storedOpenInChrome && storedOpenInChrome.invoice),
+    label: storedOpenInChrome === true || Boolean(storedOpenInChrome && storedOpenInChrome.label),
+  };
+  config.autoPrint = config.autoPrint !== false;
   config.autoStart = config.autoStart === true;
   config.printSettings = normalizePrintSettings(config.printSettings);
   config.seenInvoiceId = normalizeId(config.seenInvoiceId);
@@ -309,7 +313,7 @@ function publicConfig() {
     invoicePrinter: config.invoicePrinter,
     labelPrinter: config.labelPrinter,
     autoPrint: config.autoPrint,
-    openInChrome: config.openInChrome,
+    openInChrome: { invoice: config.openInChrome.invoice, label: config.openInChrome.label },
     autoStart: config.autoStart,
     printSettings: normalizePrintSettings(config.printSettings),
     hasPassword: Boolean(runtimePassword),
@@ -509,7 +513,7 @@ async function pollOnce() {
 
 function scheduleNewJobAction(kind, job) {
   if (!job) return;
-  if (config.openInChrome) {
+  if (config.openInChrome && config.openInChrome[kind]) {
     const openKey = `${kind}:${job.id}`;
     if (openAttempted.has(openKey)) return;
     openAttempted.add(openKey);
@@ -867,7 +871,7 @@ async function openJobPdf(kind, jobId) {
   if (!job || job.id !== normalizeId(jobId)) return { ok: false, error: "Deze opdracht is niet meer actueel." };
   if (!runtimePassword) return { ok: false, error: "Stel eerst het adminwachtwoord in." };
   try {
-    if (config.openInChrome) return openJobInChrome(kind, job.id);
+    if (config.openInChrome && config.openInChrome[kind]) return openJobInChrome(kind, job.id);
     const { filePath } = await downloadJobPdf(kind, job.id);
     const openError = await shell.openPath(filePath);
     if (openError) return { ok: false, error: `PDF kon niet worden geopend: ${openError}` };
@@ -936,8 +940,12 @@ async function saveSettings(input) {
   config.backendUrl = urlResult.url;
   config.invoicePrinter = nextInvoicePrinter;
   config.labelPrinter = nextLabelPrinter;
-  config.openInChrome = Boolean(data.openInChrome);
-  config.autoPrint = config.openInChrome ? false : Boolean(data.autoPrint);
+  const openInput = data.openInChrome && typeof data.openInChrome === "object" ? data.openInChrome : {};
+  config.openInChrome = {
+    invoice: Boolean(openInput.invoice),
+    label: Boolean(openInput.label),
+  };
+  config.autoPrint = Boolean(data.autoPrint);
   config.autoStart = Boolean(data.autoStart);
 
   let passwordPersisted = Boolean(config.passwordEnc);
