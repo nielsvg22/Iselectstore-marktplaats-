@@ -294,11 +294,12 @@
 
       <section class="formSection formSectionTest">
         <div class="formSectionTitle">Testopdracht</div>
-        <p class="testDesc">Maakt een testfactuur en een PostNL-sandboxlabel. De opdracht verschijnt hier en wordt automatisch geprint als automatisch printen aan staat.</p>
+        <p class="testDesc">Stuurt via de testwebhook een testfactuur en een PostNL-sandboxlabel. De test gebruikt de opgeslagen printer- en papierinstellingen.</p>
         <button id="sendTestBtn" class="btnSecondary btnFull" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
-          <span>Testbestelling sturen</span>
+          <span>Testwebhook sturen</span>
         </button>
+        <p id="testDestinations" class="fieldHint"></p>
         <span id="sendTestStatus" class="fieldHint" aria-live="polite"></span>
       </section>
 

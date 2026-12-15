@@ -10,7 +10,7 @@ import { printSessionCookie, validPrintToken } from "@/lib/printMobile/access";
 import { checkAdminPassword } from "@/lib/adminAuth";
 import { runSandboxTest, getSandboxTestLabelPdf } from "@/lib/postnl/sandboxTest";
 import { buildMarginInvoice } from "@/lib/invoices/pdf";
-import { createMobilePrintJob } from "@/lib/printMobile/queue";
+import { createMobilePrintTestJobs } from "@/lib/printMobile/queue";
 import { notifyAllSubscriptions } from "@/lib/printMobile/push";
 
 export const dynamic = "force-dynamic";
@@ -60,10 +60,7 @@ export async function POST(req: NextRequest) {
     total: "500.00",
   });
 
-  const [invoiceJobId, labelJobId] = await Promise.all([
-    createMobilePrintJob(orderNumber, invoicePdf, "invoice"),
-    createMobilePrintJob(orderNumber, labelPdf, "label"),
-  ]);
+  const { invoiceJobId, labelJobId } = await createMobilePrintTestJobs(orderNumber, invoicePdf, labelPdf);
 
   // req.nextUrl.origin reflects the container's own hostname behind Coolify's
   // proxy (e.g. "https://<container-id>:3000"), not the public domain the

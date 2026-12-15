@@ -467,8 +467,19 @@ function renderPrinterSelects(values) {
 function updateTestButtonState() {
   const btn = $("sendTestBtn");
   if (!btn) return;
-  btn.disabled = testing || !state || !state.config.hasPassword;
-  btn.title = btn.disabled && !testing ? "Sla eerst het adminwachtwoord op." : "";
+  const cfg = state?.config;
+  const connected = state?.connection?.state === "connected";
+  btn.disabled = testing || !cfg?.hasPassword || !connected;
+  btn.title = btn.disabled && !testing ? "Sla de verbinding op en wacht tot de wachtrij verbonden is." : "";
+  if (cfg) {
+    const destination = (kind, printer) => {
+      if (cfg.openInChrome?.[kind]) return "Chrome (PDF)";
+      if (!cfg.autoPrint) return "blijft in de wachtrij";
+      return printer || "geen printer gekozen";
+    };
+    $("testDestinations").textContent =
+      `Factuur → ${destination("invoice", cfg.invoicePrinter)} · PostNL-label → ${destination("label", cfg.labelPrinter)}`;
+  }
 }
 
 async function loadPrinters() {

@@ -383,9 +383,9 @@ function authHeaders(extra = {}) {
   return { "x-admin-password": runtimePassword || "", ...extra };
 }
 
-async function fetchWithTimeout(url, options = {}) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
@@ -916,9 +916,9 @@ async function printJobInternal(kind, jobId) {
     const { filePath } = await downloadJobPdf(kind, job.id);
     await printPdfFile(filePath, printer, kind, settings);
     job.status = "printed";
-    job.statusMessage = `Geprint naar ${printer}.`;
+    job.statusMessage = `Afdruktaak aangeboden aan ${printer}.`;
     job.printedAt = new Date().toISOString();
-    addEvent(`${jobLabel(kind)} ${job.orderNumber} geprint naar ${printer}.`, "success", kind);
+    addEvent(`${jobLabel(kind)} ${job.orderNumber} aangeboden aan ${printer}.`, "success", kind);
     broadcast();
     return { ok: true, printer };
   } catch (err) {
@@ -1028,11 +1028,16 @@ async function openJobPdf(kind, jobId) {
 
 async function sendTestOrder() {
   if (!runtimePassword) return { ok: false, error: "Sla eerst het adminwachtwoord op." };
+  if (baselinePending || connection.state !== "connected") {
+    return { ok: false, error: "Wacht tot de wachtrij verbonden is voordat je een test stuurt." };
+  }
   try {
-    const res = await fetchWithTimeout(`${config.backendUrl}/api/print-mobile/trigger-sandbox-test`, {
-      method: "POST",
-      headers: authHeaders(),
-    });
+    const options = { method: "POST", headers: authHeaders() };
+    let res = await fetchWithTimeout(`${config.backendUrl}/api/webhooks/print-test`, options, 60000);
+    if (res.status === 404) {
+      // Older backends expose the same sandbox trigger under the mobile route.
+      res = await fetchWithTimeout(`${config.backendUrl}/api/print-mobile/trigger-sandbox-test`, options, 60000);
+    }
     let data = {};
     try {
       data = await res.json();
