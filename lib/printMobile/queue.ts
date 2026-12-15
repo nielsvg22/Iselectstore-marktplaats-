@@ -35,7 +35,8 @@ export async function getLatestMobilePrintJobs(sandboxOnly = false): Promise<{ i
   return { invoice: invoiceRows[0] ?? null, label: labelRows[0] ?? null };
 }
 
-export async function getMobilePrintJobPdf(id: number, sandboxOnly = false): Promise<Buffer | null> {
-  const rows = await query<{ pdf_data: Buffer }>(`SELECT pdf_data FROM mobile_print_jobs WHERE id = $1 AND (NOT $2::boolean OR order_number ~ '^MOBIEL-TEST-[0-9]+$')`, [id, sandboxOnly]);
-  return rows[0]?.pdf_data ?? null;
+export async function getMobilePrintJobPdfWithKind(id: number, sandboxOnly = false): Promise<{ pdf: Buffer; kind: MobilePrintJobKind } | null> {
+  const rows = await query<{ pdf_data: Buffer; kind: MobilePrintJobKind }>(`SELECT pdf_data, kind FROM mobile_print_jobs WHERE id = $1 AND (NOT $2::boolean OR order_number ~ '^MOBIEL-TEST-[0-9]+$')`, [id, sandboxOnly]);
+  if (!rows[0]) return null;
+  return { pdf: rows[0].pdf_data, kind: rows[0].kind };
 }
