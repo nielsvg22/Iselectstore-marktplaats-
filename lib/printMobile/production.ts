@@ -17,6 +17,7 @@ function ensureSchema() {
           created_at timestamptz NOT NULL DEFAULT now(),
           PRIMARY KEY (shop_domain, order_id)
         );
+        ALTER TABLE printstation_paid_orders ADD COLUMN IF NOT EXISTS label_recheck_at timestamptz;
         CREATE TABLE IF NOT EXISTS printstation_order_jobs (
           id serial PRIMARY KEY, shop_domain text NOT NULL, order_id text NOT NULL,
           kind text NOT NULL CHECK (kind IN ('invoice', 'label')),
@@ -50,6 +51,34 @@ export async function markPrintstationInvoiceReady(shop: string, orderId: string
   await ensureSchema();
   await query(`UPDATE printstation_paid_orders SET invoice_ready = true
     WHERE shop_domain = $1 AND order_id = $2`, [shop, orderId]);
+}
+
+/**
+ * Reserve a follow-up check for a label that PostNL already issued.
+ * Give the initial check time to finish, then back off for older shipments.
+ */
+export async function claimPrintstationLabelRecheck(shop: string): Promise<string | null> {
+  await ensureSchema();
+  const [row] = await query<{ order_id: string }>(`
+    WITH due AS (
+      SELECT p.shop_domain, p.order_id
+      FROM printstation_paid_orders p
+      JOIN postnl_shipments s USING (shop_domain, order_id)
+      WHERE p.shop_domain = $1 AND p.wants_label
+        AND s.status = 'confirmed' AND NOT s.test_mode
+        AND s.barcode IS NOT NULL AND s.label_pdf IS NOT NULL
+        AND s.registration_status IN ('not_checked', 'not_found', 'check_failed')
+        AND GREATEST(p.label_recheck_at, s.registration_checked_at, s.updated_at)
+          <= now() - CASE WHEN p.created_at < now() - interval '1 hour'
+               THEN interval '15 minutes' ELSE interval '1 minute' END
+      ORDER BY GREATEST(p.label_recheck_at, s.registration_checked_at, s.updated_at), p.order_id
+      LIMIT 1 FOR UPDATE OF p SKIP LOCKED
+    )
+    UPDATE printstation_paid_orders p SET label_recheck_at = now()
+    FROM due WHERE p.shop_domain = due.shop_domain AND p.order_id = due.order_id
+    RETURNING p.order_id
+  `, [shop]);
+  return row?.order_id ?? null;
 }
 
 type Kind = "invoice" | "label";

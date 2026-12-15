@@ -1,7 +1,8 @@
 import { query } from "../db";
 import { automaticPostnlRates, isAutomaticPostnlEnabled } from "./autoEligibility";
 import { getPostnlSettings } from "./settingsService";
-import { createShipmentForOrder } from "./shipment";
+import { createShipmentForOrder, recheckShipmentRegistration } from "./shipment";
+import { claimPrintstationLabelRecheck, productionPrintingEnabled } from "../printMobile/production";
 
 export async function enqueuePaidPostnlOrder(shop: string, orderId: string, orderName: string, shippingTitles: string[]) {
   if (!isAutomaticPostnlEnabled() || !shippingTitles.some(title => automaticPostnlRates().includes(title))) return;
@@ -24,5 +25,15 @@ export async function processNextAutomaticPostnlOrder(shop: string): Promise<boo
   if (!job) return false;
 
   await createShipmentForOrder(shop, job.order_id, { testMode: job.test_mode });
+  return true;
+}
+
+
+export async function recheckNextPrintstationPostnlLabel(shop: string): Promise<boolean> {
+  if (!productionPrintingEnabled()) return false;
+  const orderId = await claimPrintstationLabelRecheck(shop);
+  if (!orderId) return false;
+
+  await recheckShipmentRegistration(shop, orderId);
   return true;
 }
