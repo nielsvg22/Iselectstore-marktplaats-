@@ -30,7 +30,7 @@ const DEFAULT_BACKEND_URL = "https://ucwekluofewm5m92pdptoxbh.85.190.105.138.ssl
 const POLL_INTERVAL_MS = 3000;
 const REQUEST_TIMEOUT_MS = 15000;
 const MAX_EVENTS = 6;
-const INVOICE_PAPER_SIZES = new Set(["A4", "A5", "Letter", "Legal", "custom"]);
+const INVOICE_PAPER_SIZES = new Set(["A4", "A5", "A6", "Letter", "Legal", "custom"]);
 const LABEL_PAPER_SIZES = new Set(["default", "100x150", "4x6", "A6", "custom"]);
 const PRINT_ORIENTATIONS = new Set(["auto", "portrait", "landscape"]);
 const DUPLEX_MODES = new Set(["default", "simplex", "longEdge", "shortEdge"]);
@@ -38,6 +38,7 @@ const PAPER_DEFS = {
   invoice: {
     A4: { cups: "A4", electron: "A4" },
     A5: { cups: "A5", electron: "A5" },
+    A6: { cups: "A6", electron: "A6" },
     Letter: { cups: "Letter", electron: "Letter" },
     Legal: { cups: "Legal", electron: "Legal" },
   },
