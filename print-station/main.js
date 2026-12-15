@@ -18,9 +18,12 @@ const {
 } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
+const http = require("http");
 const { execFile, spawn } = require("child_process");
 const { pathToFileURL } = require("url");
 const { promisify } = require("util");
+const { CHROME_PRINT_APP_JS, buildChromePrintHtml } = require("./chromePrintPage");
 
 const execFileAsync = promisify(execFile);
 
@@ -68,6 +71,10 @@ const autoAttempted = new Set();
 const openAttempted = new Set();
 const printingLocks = new Set();
 const openingLocks = new Set();
+const PDFJS_DIR = path.join(__dirname, "node_modules", "pdfjs-dist");
+let chromePrintServer = null;
+let chromePrintPort = 0;
+const chromePrintPages = new Map();
 
 function defaultConfig() {
   return {
@@ -572,7 +579,125 @@ function findChromeExecutable() {
   return null;
 }
 
-function launchInChrome(filePath) {
+function sendChromeText(res, status, contentType, body) {
+  const buffer = Buffer.from(body, "utf8");
+  res.writeHead(status, {
+    "Content-Type": contentType,
+    "Content-Length": buffer.length,
+    "Cache-Control": "no-store",
+  });
+  res.end(buffer);
+}
+
+function sendChromeFile(res, filePath, contentType) {
+  fs.promises
+    .readFile(filePath)
+    .then((data) => {
+      if (res.writableEnded) return;
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Content-Length": data.length,
+        "Cache-Control": "no-store",
+      });
+      res.end(data);
+    })
+    .catch(() => {
+      if (!res.writableEnded) sendChromeText(res, 404, "text/plain; charset=utf-8", "Niet gevonden.");
+    });
+}
+
+async function handleChromePrintRequest(req, res) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    sendChromeText(res, 405, "text/plain; charset=utf-8", "Methode niet toegestaan.");
+    return;
+  }
+  const url = new URL(req.url || "/", "http://127.0.0.1");
+  const pathname = url.pathname;
+
+  const originalMatch = pathname.match(/^\/p\/([a-f0-9]{32,64})\/original\.pdf$/);
+  if (originalMatch) {
+    const entry = chromePrintPages.get(originalMatch[1]);
+    if (!entry) {
+      sendChromeText(res, 404, "text/plain; charset=utf-8", "Deze afdrukpagina is niet meer beschikbaar.");
+      return;
+    }
+    const safeNumber = String(entry.orderNumber || "document").replace(/[^A-Za-z0-9_-]/g, "_");
+    const fileName = `${entry.kind === "label" ? "postnl-label" : "factuur"}-${safeNumber}.pdf`;
+    res.writeHead(200, {
+      "Content-Type": "application/pdf",
+      "Content-Length": entry.pdfBuffer.length,
+      "Content-Disposition": `inline; filename="${fileName}"`,
+      "Cache-Control": "no-store",
+    });
+    res.end(req.method === "HEAD" ? undefined : entry.pdfBuffer);
+    return;
+  }
+
+  const pageMatch = pathname.match(/^\/p\/([a-f0-9]{32,64})$/);
+  if (pageMatch) {
+    const entry = chromePrintPages.get(pageMatch[1]);
+    if (!entry) {
+      sendChromeText(res, 404, "text/plain; charset=utf-8", "Deze afdrukpagina is niet meer beschikbaar.");
+      return;
+    }
+    sendChromeText(res, 200, "text/html; charset=utf-8", buildChromePrintHtml(entry));
+    return;
+  }
+
+  if (pathname === "/print-app.mjs") {
+    sendChromeText(res, 200, "text/javascript; charset=utf-8", CHROME_PRINT_APP_JS);
+    return;
+  }
+  if (pathname === "/pdfjs/pdf.min.mjs") {
+    sendChromeFile(res, path.join(PDFJS_DIR, "build", "pdf.min.mjs"), "text/javascript; charset=utf-8");
+    return;
+  }
+  if (pathname === "/pdfjs/pdf.worker.min.mjs") {
+    sendChromeFile(res, path.join(PDFJS_DIR, "build", "pdf.worker.min.mjs"), "text/javascript; charset=utf-8");
+    return;
+  }
+  if (pathname.startsWith("/pdfjs/standard_fonts/")) {
+    let name = "";
+    try {
+      name = decodeURIComponent(pathname.slice("/pdfjs/standard_fonts/".length));
+    } catch {
+      name = "";
+    }
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+      sendChromeText(res, 404, "text/plain; charset=utf-8", "Niet gevonden.");
+      return;
+    }
+    sendChromeFile(res, path.join(PDFJS_DIR, "standard_fonts", name), "application/octet-stream");
+    return;
+  }
+  sendChromeText(res, 404, "text/plain; charset=utf-8", "Niet gevonden.");
+}
+
+function ensureChromePrintServer() {
+  if (chromePrintServer && chromePrintPort) return Promise.resolve(chromePrintPort);
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      void handleChromePrintRequest(req, res).catch(() => {
+        if (!res.writableEnded) {
+          try {
+            sendChromeText(res, 500, "text/plain; charset=utf-8", "Serverfout.");
+          } catch {
+            // negeren
+          }
+        }
+      });
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      chromePrintServer = server;
+      const address = server.address();
+      chromePrintPort = address && typeof address === "object" ? address.port : 0;
+      resolve(chromePrintPort);
+    });
+  });
+}
+
+function launchInChrome(target) {
   return new Promise((resolve, reject) => {
     const chromePath = findChromeExecutable();
     if (!chromePath) {
@@ -580,10 +705,11 @@ function launchInChrome(filePath) {
       return;
     }
 
+    const targetUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(target) ? target : pathToFileURL(target).href;
     let settled = false;
     let child;
     try {
-      child = spawn(chromePath, ["--new-window", pathToFileURL(filePath).href], {
+      child = spawn(chromePath, ["--new-window", targetUrl], {
         detached: true,
         stdio: "ignore",
       });
@@ -616,14 +742,32 @@ async function openJobInChrome(kind, jobId) {
   if (openingLocks.has(kind)) return { ok: false, error: "Deze opdracht wordt al geopend." };
 
   const previousStatus = job.status;
+  let printToken = null;
   openingLocks.add(kind);
   job.status = "opening";
   job.statusMessage = "";
   broadcast();
 
   try {
-    const { filePath } = await downloadJobPdf(kind, job.id);
-    await launchInChrome(filePath);
+    if (!fs.existsSync(path.join(PDFJS_DIR, "build", "pdf.min.mjs"))) {
+      throw new Error("Chrome-afdrukpagina ontbreekt. Voer 'npm install' uit in de map print-station.");
+    }
+    const { buffer } = await downloadJobPdf(kind, job.id);
+    const settings = kind === "invoice" ? config.printSettings.invoice : config.printSettings.label;
+    printToken = crypto.randomBytes(24).toString("hex");
+    chromePrintPages.set(printToken, {
+      kind,
+      orderNumber: job.orderNumber,
+      pdfBuffer: buffer,
+      settings: JSON.parse(JSON.stringify(settings)),
+    });
+    const port = await ensureChromePrintServer();
+    await launchInChrome(`http://127.0.0.1:${port}/p/${printToken}`);
+    while (chromePrintPages.size > 8) {
+      const oldestToken = chromePrintPages.keys().next().value;
+      chromePrintPages.delete(oldestToken);
+    }
+    printToken = null;
     if (jobs[kind] && jobs[kind].id === job.id && previousStatus !== "printed") {
       job.status = "opened";
       job.openedAt = new Date().toISOString();
@@ -633,6 +777,7 @@ async function openJobInChrome(kind, jobId) {
     broadcast();
     return { ok: true };
   } catch (err) {
+    if (printToken) chromePrintPages.delete(printToken);
     const message = err instanceof Error ? err.message : String(err);
     if (jobs[kind] && jobs[kind].id === job.id && previousStatus !== "printed") {
       job.status = "error";
@@ -1134,6 +1279,16 @@ if (!gotLock) {
 app.on("before-quit", () => {
   isQuitting = true;
   if (pollTimer) clearInterval(pollTimer);
+  if (chromePrintServer) {
+    try {
+      chromePrintServer.close();
+    } catch {
+      // negeren
+    }
+    chromePrintServer = null;
+    chromePrintPort = 0;
+  }
+  chromePrintPages.clear();
 });
 
 app.on("window-all-closed", () => {
