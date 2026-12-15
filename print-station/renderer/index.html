@@ -84,8 +84,13 @@
           </div>
 
           <div id="invoiceBody" class="jobBody hidden">
-            <div class="previewFrame">
-              <img id="invoicePreview" class="previewImage hidden" alt="Voorbeeld van de factuur">
+            <div id="invoicePreviewFrame" class="previewFrame">
+              <div id="invoiceSheet" class="printSheet hidden">
+                <div id="invoiceSheetPage" class="printSheetPage">
+                  <img id="invoicePreview" class="previewImage hidden" alt="Voorbeeld van de factuur">
+                </div>
+              </div>
+              <span id="invoiceSheetBadge" class="printSheetBadge hidden"></span>
               <div id="invoicePreviewSkeleton" class="previewState hidden"><span class="spinner"></span><span>Voorbeeld laden...</span></div>
               <div id="invoicePreviewError" class="previewState previewStateError hidden">
                 <span id="invoicePreviewErrorText">Voorbeeld niet beschikbaar</span>
@@ -137,8 +142,13 @@
           </div>
 
           <div id="labelBody" class="jobBody hidden">
-            <div class="previewFrame previewFrameLabel">
-              <img id="labelPreview" class="previewImage hidden" alt="Voorbeeld van het PostNL-label">
+            <div id="labelPreviewFrame" class="previewFrame previewFrameLabel">
+              <div id="labelSheet" class="printSheet hidden">
+                <div id="labelSheetPage" class="printSheetPage">
+                  <img id="labelPreview" class="previewImage hidden" alt="Voorbeeld van het PostNL-label">
+                </div>
+              </div>
+              <span id="labelSheetBadge" class="printSheetBadge hidden"></span>
               <div id="labelPreviewSkeleton" class="previewState hidden"><span class="spinner"></span><span>Voorbeeld laden...</span></div>
               <div id="labelPreviewError" class="previewState previewStateError hidden">
                 <span id="labelPreviewErrorText">Voorbeeld niet beschikbaar</span>
@@ -316,6 +326,39 @@
     </div>
 
     <form id="printSettingsForm" class="drawerForm" novalidate>
+      <div class="livePreview" id="livePreview" aria-label="Live voorbeeld van de afdruk">
+        <div class="livePreviewHead">
+          <span class="formSectionTitle">Live voorbeeld</span>
+          <span class="livePreviewHint">Past zich direct aan</span>
+        </div>
+        <div class="livePreviewGrid">
+          <div class="livePreviewItem">
+            <div id="drawerInvoiceStage" class="livePreviewStage">
+              <div id="drawerInvoiceSheet" class="printSheet printSheetMini">
+                <div id="drawerInvoiceSheetPage" class="printSheetPage">
+                  <img id="drawerInvoiceImage" class="previewImage hidden" alt="">
+                  <span id="drawerInvoiceFallback" class="printSheetFallback">Factuur</span>
+                </div>
+              </div>
+            </div>
+            <div class="livePreviewLabel">Factuur</div>
+            <div id="drawerInvoiceMeta" class="livePreviewMeta">A4 · Auto · 1×</div>
+          </div>
+          <div class="livePreviewItem">
+            <div id="drawerLabelStage" class="livePreviewStage livePreviewStageLabel">
+              <div id="drawerLabelSheet" class="printSheet printSheetMini">
+                <div id="drawerLabelSheetPage" class="printSheetPage">
+                  <img id="drawerLabelImage" class="previewImage hidden" alt="">
+                  <span id="drawerLabelFallback" class="printSheetFallback">PostNL-label</span>
+                </div>
+              </div>
+            </div>
+            <div class="livePreviewLabel">PostNL-label</div>
+            <div id="drawerLabelMeta" class="livePreviewMeta">Printerstandaard · Auto · 1×</div>
+          </div>
+        </div>
+      </div>
+
       <section class="formSection">
         <div class="formSectionTitle">Factuur</div>
         <label class="field">

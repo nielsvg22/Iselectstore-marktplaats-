@@ -10,6 +10,10 @@ function jobUi(kind) {
     badge: $(`${prefix}Badge`),
     empty: $(`${prefix}Empty`),
     body: $(`${prefix}Body`),
+    frame: $(`${prefix}PreviewFrame`),
+    sheet: $(`${prefix}Sheet`),
+    sheetPage: $(`${prefix}SheetPage`),
+    sheetBadge: $(`${prefix}SheetBadge`),
     preview: $(`${prefix}Preview`),
     skeleton: $(`${prefix}PreviewSkeleton`),
     previewError: $(`${prefix}PreviewError`),
@@ -138,12 +142,17 @@ function renderPreviewState(kind, jobId) {
   if (hasPreview) {
     if (el.preview.getAttribute("src") !== preview.dataUrl) el.preview.src = preview.dataUrl;
     el.preview.classList.remove("hidden");
+    el.sheet.classList.remove("hidden");
+    el.sheetBadge.classList.remove("hidden");
+    updateCardPreview(kind);
     el.skeleton.classList.add("hidden");
     el.previewError.classList.add("hidden");
     el.previewEmpty.classList.add("hidden");
     return;
   }
 
+  el.sheet.classList.add("hidden");
+  el.sheetBadge.classList.add("hidden");
   el.preview.classList.add("hidden");
   el.preview.removeAttribute("src");
 
@@ -212,6 +221,7 @@ function renderJob(kind, job) {
     previews[kind] = null;
     previewErrors[kind] = null;
     previewLoading[kind] = null;
+    if (printSettingsOpen) updateDrawerPreviews();
     return;
   }
 
@@ -259,6 +269,7 @@ function renderJob(kind, job) {
 
   renderPreviewState(kind, job.id);
   ensurePreview(kind, job.id);
+  if (printSettingsOpen) updateDrawerPreviews();
 }
 
 function renderActivity(events) {
@@ -523,6 +534,218 @@ function defaultPrintSettings() {
   };
 }
 
+const PREVIEW_PAPER_MM = {
+  invoice: {
+    A4: [210, 297],
+    A5: [148, 210],
+    A6: [105, 148],
+    Letter: [215.9, 279.4],
+    Legal: [215.9, 355.6],
+  },
+  label: {
+    "100x150": [100, 150],
+    "4x6": [101.6, 152.4],
+    A6: [105, 148],
+  },
+};
+const PREVIEW_DEFAULT_BASE = { invoice: [210, 297], label: [150, 100] };
+const PREVIEW_NATURAL_LANDSCAPE = { invoice: false, label: true };
+
+function previewRoundMm(value) {
+  return String(Math.round(Number(value) * 10) / 10);
+}
+
+function resolvePreviewSheet(kind, rawSettings) {
+  const defaults = defaultPrintSettings()[kind];
+  const settings = Object.assign({}, defaults, rawSettings || {});
+  const naturalLandscape = PREVIEW_NATURAL_LANDSCAPE[kind];
+  const minMm = kind === "invoice" ? 50 : 20;
+  const maxMm = kind === "invoice" ? 500 : 300;
+  let base;
+  if (settings.paperSize === "custom") {
+    const width = Number(settings.customWidthMm);
+    const height = Number(settings.customHeightMm);
+    base = [
+      width >= minMm && width <= maxMm ? width : defaults.customWidthMm,
+      height >= minMm && height <= maxMm ? height : defaults.customHeightMm,
+    ];
+  } else if (settings.paperSize === "default") {
+    base = PREVIEW_DEFAULT_BASE[kind].slice();
+  } else {
+    base = (PREVIEW_PAPER_MM[kind][settings.paperSize] || PREVIEW_DEFAULT_BASE[kind]).slice();
+  }
+
+  const explicit = settings.orientation === "portrait" || settings.orientation === "landscape";
+  let width;
+  let height;
+  if (!explicit) {
+    if (settings.paperSize === "custom" || settings.paperSize === "default") {
+      width = base[0];
+      height = base[1];
+    } else if (naturalLandscape) {
+      width = Math.max(base[0], base[1]);
+      height = Math.min(base[0], base[1]);
+    } else {
+      width = Math.min(base[0], base[1]);
+      height = Math.max(base[0], base[1]);
+    }
+  } else if (settings.orientation === "landscape") {
+    width = Math.max(base[0], base[1]);
+    height = Math.min(base[0], base[1]);
+  } else {
+    width = Math.min(base[0], base[1]);
+    height = Math.max(base[0], base[1]);
+  }
+
+  const duplex = kind === "invoice" && ["default", "simplex", "longEdge", "shortEdge"].includes(settings.duplex)
+    ? settings.duplex
+    : "default";
+  return {
+    width,
+    height,
+    paperSize: settings.paperSize,
+    orientation: explicit ? settings.orientation : "auto",
+    duplex,
+    copies: Math.min(10, Math.max(1, Math.round(Number(settings.copies) || 1))),
+    customWidthMm: Number(settings.customWidthMm),
+    customHeightMm: Number(settings.customHeightMm),
+    isLandscape: width > height,
+  };
+}
+
+function previewSummary(kind, sheet) {
+  const paperNames = {
+    invoice: { A4: "A4", A5: "A5", A6: "A6", Letter: "Letter", Legal: "Legal" },
+    label: { default: "Printerstandaard", "100x150": "10×15 cm", "4x6": "4×6 inch", A6: "A6" },
+  };
+  const paper = sheet.paperSize === "custom"
+    ? `Aangepast ${previewRoundMm(sheet.customWidthMm)}×${previewRoundMm(sheet.customHeightMm)} mm`
+    : (paperNames[kind][sheet.paperSize] || "Papier");
+  const auto = sheet.orientation === "auto";
+  const orientationShort = auto ? "Auto" : sheet.isLandscape ? "Liggend" : "Staand";
+  const orientationLong = auto
+    ? `Automatisch (${sheet.isLandscape ? "liggend" : "staand"})`
+    : orientationShort;
+  const duplexNames = {
+    simplex: "eenzijdig",
+    longEdge: "dubbelzijdig lange zijde",
+    shortEdge: "dubbelzijdig korte zijde",
+  };
+  const duplexShort = { simplex: "eenzijdig", longEdge: "dubbelzijdig lang", shortEdge: "dubbelzijdig kort" };
+  const parts = [paper, orientationShort, `${sheet.copies}×`];
+  const longParts = [
+    paper,
+    orientationLong,
+    sheet.copies === 1 ? "1 exemplaar" : `${sheet.copies} exemplaren`,
+    `${previewRoundMm(sheet.width)} × ${previewRoundMm(sheet.height)} mm`,
+  ];
+  if (kind === "invoice" && duplexNames[sheet.duplex]) {
+    parts.push(duplexShort[sheet.duplex]);
+    longParts.push(duplexNames[sheet.duplex]);
+  }
+  return { short: parts.join(" · "), long: longParts.join(" · ") };
+}
+
+function renderSheetInto(kind, settings, dataUrl, elements, availableWidth, availableHeight) {
+  const sheet = resolvePreviewSheet(kind, settings);
+  const safeWidth = Math.max(24, availableWidth);
+  const safeHeight = Math.max(24, availableHeight);
+  const scale = Math.min(safeWidth / sheet.width, safeHeight / sheet.height);
+  const pxWidth = Math.max(18, Math.floor(sheet.width * scale));
+  const pxHeight = Math.max(18, Math.floor(sheet.height * scale));
+  elements.sheet.style.width = `${pxWidth}px`;
+  elements.sheet.style.height = `${pxHeight}px`;
+  elements.sheet.classList.toggle("hasCopies", sheet.copies > 1);
+
+  const rotate = sheet.isLandscape !== PREVIEW_NATURAL_LANDSCAPE[kind];
+  elements.page.style.width = `${rotate ? pxHeight : pxWidth}px`;
+  elements.page.style.height = `${rotate ? pxWidth : pxHeight}px`;
+  elements.page.style.transform = rotate ? "translate(-50%, -50%) rotate(90deg)" : "translate(-50%, -50%)";
+
+  if (dataUrl) {
+    if (elements.img.getAttribute("src") !== dataUrl) elements.img.src = dataUrl;
+    elements.img.classList.remove("hidden");
+    if (elements.fallback) elements.fallback.classList.add("hidden");
+  } else {
+    elements.img.classList.add("hidden");
+    elements.img.removeAttribute("src");
+    if (elements.fallback) elements.fallback.classList.remove("hidden");
+  }
+
+  const summary = previewSummary(kind, sheet);
+  if (elements.meta) {
+    elements.meta.textContent = summary.short;
+    elements.meta.title = summary.long;
+  }
+  return summary;
+}
+
+function updateCardPreview(kind) {
+  if (!state) return;
+  const el = ui[kind];
+  const job = state.jobs && state.jobs[kind];
+  const preview = previews[kind];
+  if (!job || !preview || preview.id !== job.id || !el.frame || !el.sheet) return;
+  const settings = (state.config.printSettings && state.config.printSettings[kind]) || defaultPrintSettings()[kind];
+  renderSheetInto(
+    kind,
+    settings,
+    preview.dataUrl,
+    { sheet: el.sheet, page: el.sheetPage, img: el.preview, fallback: null, meta: el.sheetBadge },
+    el.frame.clientWidth - 28,
+    el.frame.clientHeight - 28
+  );
+}
+
+function readPrintSettingsForm() {
+  return {
+    invoice: {
+      paperSize: $("printInvoicePaper").value,
+      customWidthMm: Number($("printInvoiceWidth").value),
+      customHeightMm: Number($("printInvoiceHeight").value),
+      orientation: $("printInvoiceOrientation").value,
+      duplex: $("printInvoiceDuplex").value,
+      copies: Number($("printInvoiceCopies").value),
+    },
+    label: {
+      paperSize: $("printLabelPaper").value,
+      customWidthMm: Number($("printLabelWidth").value),
+      customHeightMm: Number($("printLabelHeight").value),
+      orientation: $("printLabelOrientation").value,
+      copies: Number($("printLabelCopies").value),
+    },
+  };
+}
+
+function updateDrawerPreviews() {
+  if (!printSettingsOpen) return;
+  const draft = readPrintSettingsForm();
+  const kinds = [
+    ["invoice", "drawerInvoice"],
+    ["label", "drawerLabel"],
+  ];
+  for (const [kind, prefix] of kinds) {
+    const stage = $(`${prefix}Stage`);
+    const sheet = $(`${prefix}Sheet`);
+    const page = $(`${prefix}SheetPage`);
+    const img = $(`${prefix}Image`);
+    const fallback = $(`${prefix}Fallback`);
+    const meta = $(`${prefix}Meta`);
+    if (!stage || !sheet || !page || !img || !meta) continue;
+    const job = state && state.jobs ? state.jobs[kind] : null;
+    const preview = previews[kind];
+    const dataUrl = job && preview && preview.id === job.id ? preview.dataUrl : null;
+    renderSheetInto(
+      kind,
+      draft[kind],
+      dataUrl,
+      { sheet, page, img, fallback, meta },
+      stage.clientWidth - 16,
+      stage.clientHeight - 16
+    );
+  }
+}
+
 function hidePrintSettingsError() {
   const box = $("printSettingsError");
   box.textContent = "";
@@ -561,6 +784,7 @@ function populatePrintSettings() {
 
   toggleCustomSizeRows();
   hidePrintSettingsError();
+  requestAnimationFrame(updateDrawerPreviews);
 }
 
 function openPrintSettings() {
@@ -571,6 +795,7 @@ function openPrintSettings() {
   $("printDrawer").setAttribute("aria-hidden", "false");
   $("overlay").classList.add("isOpen");
   $("overlay").setAttribute("aria-hidden", "false");
+  requestAnimationFrame(updateDrawerPreviews);
   setTimeout(() => $("printInvoicePaper").focus(), 180);
 }
 
@@ -836,6 +1061,22 @@ function bindEvents() {
   $("printSettingsForm").addEventListener("submit", handleSavePrintSettings);
   $("printInvoicePaper").addEventListener("change", toggleCustomSizeRows);
   $("printLabelPaper").addEventListener("change", toggleCustomSizeRows);
+  $("printSettingsForm").addEventListener("input", updateDrawerPreviews);
+  $("printSettingsForm").addEventListener("change", () => {
+    toggleCustomSizeRows();
+    updateDrawerPreviews();
+  });
+  let previewResizeFrame = null;
+  window.addEventListener("resize", () => {
+    if (previewResizeFrame) cancelAnimationFrame(previewResizeFrame);
+    previewResizeFrame = requestAnimationFrame(() => {
+      previewResizeFrame = null;
+      if (!state) return;
+      updateCardPreview("invoice");
+      updateCardPreview("label");
+      if (printSettingsOpen) updateDrawerPreviews();
+    });
+  });
   $("overlay").addEventListener("click", () => {
     if (printSettingsOpen) closePrintSettings();
     else if (settingsOpen) closeSettings();
