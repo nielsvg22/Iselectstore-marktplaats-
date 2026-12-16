@@ -30,7 +30,7 @@ interface PaidOrder {
   total_tax: string;
   billing_address?: Address;
   shipping_lines: { title?: string; discounted_price?: string; price: string }[];
-  line_items: { product_id?: number | string | null; title: string; variant_title?: string; quantity: number; price: string; gift_card?: boolean }[];
+  line_items: { product_id?: number | string | null; title: string; variant_title?: string; quantity: number; price: string; gift_card?: boolean; taxable?: boolean }[];
 }
 
 export async function POST(request: NextRequest) {
@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
       quantity: item.quantity,
       price: item.price,
       giftCard: item.gift_card,
+      taxable: item.taxable,
     })),
   }, order.test !== true);
   if (postnlQueueFailed) return queueError();

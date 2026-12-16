@@ -42,6 +42,18 @@ describe("Shopify invoices", () => {
     expect(previewPng.length).toBeGreaterThan(0);
   });
 
+  it("builds a single-page invoice for a btw-artikel with a VAT amount", async () => {
+    const vat = await buildMarginInvoice({
+      number: "IS-1236", orderName: "#1236", issuedAt: new Date("2026-12-16"), currency: "EUR",
+      seller: ["iSelectStore", "Nederland"], buyer: ["Jan", "Voorbeeldstraat 1"],
+      items: [{ title: "Accessoire", quantity: 1, total: "121.00" }],
+      discount: "0.00", shipping: "0.00", total: "121.00", vatAmountCents: 2100,
+    });
+    const vatPdf = await PDFDocument.load(vat.pdf);
+    expect(vatPdf.getPageCount()).toBe(1);
+    expect(vat.previewPng.length).toBeGreaterThan(0);
+  });
+
   it("retry uses the original PDF and provider idempotency key", async () => {
     vi.stubEnv("EMAIL_PROVIDER", "resend");
     vi.stubEnv("RESEND_API_KEY", "test");

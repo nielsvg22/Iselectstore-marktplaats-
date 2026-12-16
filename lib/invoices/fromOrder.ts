@@ -27,7 +27,7 @@ export interface InvoiceSourceOrder {
   totalTax: string;
   billingAddress?: InvoiceAddress;
   shippingLines: { discountedPrice?: string; price: string }[];
-  lineItems: { productId?: string | null; title: string; variantTitle?: string; quantity: number; price: string; giftCard?: boolean }[];
+  lineItems: { productId?: string | null; title: string; variantTitle?: string; quantity: number; price: string; giftCard?: boolean; taxable?: boolean }[];
 }
 
 export type CreateInvoiceResult = { created: true } | { created: false; reason: string };
@@ -63,11 +63,26 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
   const email = order.email || order.contactEmail;
   if (!email) return { created: false, reason: "manual-review" };
   if (!PAID_FINANCIAL_STATUSES.has(order.financialStatus) || order.currency !== "EUR" ||
-      !/^0(?:\.0{1,2})?$/.test(order.totalTax) ||
       !Number.isSafeInteger(order.orderNumber) || !order.name ||
       !address?.name || !address.address1 || !address.zip || !address.city || !address.country ||
       !Array.isArray(order.shippingLines) ||
       !order.lineItems.length || order.lineItems.some(item => item.giftCard)) {
+    return { created: false, reason: "manual-review" };
+  }
+
+  // Margeartikelen (98% van de catalogus) hebben geen btw op de factuur.
+  // Een enkel btw-artikel (Shopify's eigen "Reken belasting over dit
+  // product"-schakelaar per variant) mag wel automatisch een factuur
+  // krijgen, mits ALLE regels op de bestelling hetzelfde belastingregime
+  // hebben — een bestelling met een mix van marge- en btw-artikelen kan dit
+  // niet correct op één factuur weergeven en gaat daarom naar handmatige
+  // controle, net als elke andere uitzondering hierboven.
+  const taxableCount = order.lineItems.filter(item => item.taxable).length;
+  const isVatOrder = taxableCount > 0;
+  if (isVatOrder && taxableCount !== order.lineItems.length) {
+    return { created: false, reason: "manual-review" };
+  }
+  if (!isVatOrder && !/^0(?:\.0{1,2})?$/.test(order.totalTax)) {
     return { created: false, reason: "manual-review" };
   }
 
@@ -111,6 +126,11 @@ export async function createInvoiceFromOrder(shop: string, order: InvoiceSourceO
     buyer: [address.name, address.company, address.address1, address.address2,
       `${address.zip} ${address.city}`, address.country].filter((line): line is string => Boolean(line)),
     items, discount: (discount / 100).toFixed(2), shipping: (shipping / 100).toFixed(2), total: order.totalPrice,
+    // Prijzen zijn winkelbreed inclusief btw (shop.taxes_included); Shopify
+    // berekent het btw-bedrag daarom al correct terug, ongeacht het
+    // toegepaste tarief — wij nemen dat bedrag letterlijk over in plaats
+    // van zelf 21% aan te nemen.
+    vatAmountCents: isVatOrder ? cents(order.totalTax) : undefined,
   });
   await query(`INSERT INTO order_invoices (shop_domain, order_id, invoice_number, email, pdf_data, preview_png, order_name, buyer_name, delivery_authorized)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)

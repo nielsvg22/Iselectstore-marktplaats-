@@ -727,7 +727,7 @@ export async function getOrderForInvoice(orderId: string): Promise<{
   totalTax: string;
   billingAddress?: { name?: string; company?: string; address1?: string; address2?: string; zip?: string; city?: string; country?: string };
   shippingLines: { discountedPrice?: string; price: string }[];
-  lineItems: { productId?: string | null; title: string; variantTitle?: string; quantity: number; price: string; giftCard?: boolean }[];
+  lineItems: { productId?: string | null; title: string; variantTitle?: string; quantity: number; price: string; giftCard?: boolean; taxable?: boolean }[];
 } | null> {
   const data = await shopifyGraphQL<{
     order: {
@@ -741,7 +741,7 @@ export async function getOrderForInvoice(orderId: string): Promise<{
       paymentGatewayNames: string[];
       billingAddress: { name: string | null; company: string | null; address1: string | null; address2: string | null; zip: string | null; city: string | null; country: string | null } | null;
       shippingLines: { nodes: { discountedPriceSet: { shopMoney: { amount: string } }; originalPriceSet: { shopMoney: { amount: string } } }[] };
-      lineItems: { nodes: { title: string; variantTitle: string | null; currentQuantity: number; isGiftCard: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; product: { legacyResourceId: string } | null }[] };
+      lineItems: { nodes: { title: string; variantTitle: string | null; currentQuantity: number; isGiftCard: boolean; taxable: boolean; originalUnitPriceSet: { shopMoney: { amount: string } }; product: { legacyResourceId: string } | null }[] };
     } | null;
   }>(`query InvoiceOrder($id: ID!) {
     order(id: $id) {
@@ -763,6 +763,7 @@ export async function getOrderForInvoice(orderId: string): Promise<{
           variantTitle
           currentQuantity
           isGiftCard
+          taxable
           originalUnitPriceSet { shopMoney { amount } }
           product { legacyResourceId }
         }
@@ -812,6 +813,7 @@ export async function getOrderForInvoice(orderId: string): Promise<{
         quantity: item.currentQuantity,
         price: item.originalUnitPriceSet.shopMoney.amount,
         giftCard: item.isGiftCard,
+        taxable: item.taxable,
       })),
   };
 }

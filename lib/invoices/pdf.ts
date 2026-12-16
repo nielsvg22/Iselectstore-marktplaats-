@@ -24,6 +24,9 @@ export interface InvoiceDetails {
   discount: string;
   shipping: string;
   total: string;
+  /** Btw-bedrag in centen, alleen voor btw-artikelen (Shopify's eigen
+   * "Reken belasting over dit product"-schakelaar); undefined/0 = margeartikel. */
+  vatAmountCents?: number;
 }
 
 export interface BuiltInvoice {
@@ -207,9 +210,11 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Built
     startPage();
   }
   y += 21;
+  const isVatInvoice = Boolean(invoice.vatAmountCents);
   const totals: [string, string][] = [["Subtotaal", amount.format(subtotal / 100)]];
   if (Number(invoice.discount) > 0) totals.push(["Korting", `−${amount.format(Number(invoice.discount))}`]);
   totals.push(["Verzendkosten", amount.format(Number(invoice.shipping))]);
+  if (isVatInvoice) totals.push(["Btw", amount.format((invoice.vatAmountCents ?? 0) / 100)]);
   for (const [label, value] of totals) {
     text(label, middle + 16, y + 10, 23, true);
     text(value, right - 17, y + 10, 23, false, "right");
@@ -222,12 +227,14 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Built
   text("Totaal", middle + 16, y + 15, 30, true);
   text(amount.format(Number(invoice.total)), right - 17, y + 15, 30, true, "right");
 
-  y += 103;
-  for (const row of wrap(MARGIN_NOTICE, 23, right - left)) {
-    text(row, left, y, 23);
-    y += 32;
+  if (!isVatInvoice) {
+    y += 103;
+    for (const row of wrap(MARGIN_NOTICE, 23, right - left)) {
+      text(row, left, y, 23);
+      y += 32;
+    }
+    text("Bijzondere regeling - gebruikte goederen", left, y, 21);
   }
-  text("Bijzondere regeling - gebruikte goederen", left, y, 21);
 
   await addPage();
   // Keep the PDF data identical for mailing, print and subsequent sends.
