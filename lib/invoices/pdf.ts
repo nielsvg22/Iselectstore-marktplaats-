@@ -211,7 +211,12 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Built
   }
   y += 21;
   const isVatInvoice = Boolean(invoice.vatAmountCents);
-  const totals: [string, string][] = [["Subtotaal", amount.format(subtotal / 100)]];
+  // Item- en verzendprijzen zijn winkelbreed inclusief btw (shop.taxes_included);
+  // bij een btw-artikel moet "Subtotaal" het bedrag EXCLUSIEF btw tonen, niet
+  // dezelfde (inclusief-btw) som als het totaal — anders lijkt Subtotaal = Totaal.
+  const subtotalLabel = isVatInvoice ? "Subtotaal (excl. btw)" : "Subtotaal";
+  const subtotalValue = isVatInvoice ? (subtotal - (invoice.vatAmountCents ?? 0)) / 100 : subtotal / 100;
+  const totals: [string, string][] = [[subtotalLabel, amount.format(subtotalValue)]];
   if (Number(invoice.discount) > 0) totals.push(["Korting", `−${amount.format(Number(invoice.discount))}`]);
   totals.push(["Verzendkosten", amount.format(Number(invoice.shipping))]);
   if (isVatInvoice) totals.push(["Btw", amount.format((invoice.vatAmountCents ?? 0) / 100)]);
