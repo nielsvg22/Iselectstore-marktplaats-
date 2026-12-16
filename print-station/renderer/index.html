@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>iSelectStore Printstation</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="../assets/logo-mark.png" alt="" class="brandMark">
+        <div class="brandText">
+          <span class="brandName">iSelectStore</span>
+          <span class="brandSub">Printstation</span>
+        </div>
+      </div>
+      <div class="topbarActions">
+        <div id="connectionPill" class="connectionPill" role="status" aria-live="polite">
+          <span id="connectionDot" class="statusDot"></span>
+          <span id="connectionLabel">Verbinden...</span>
+        </div>
+        <button id="printSettingsBtn" class="topbarBtn" type="button" title="Printinstellingen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V4h10v4"/><path d="M7 17H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/></svg>
+          <span>Printinstellingen</span>
+        </button>
+        <button id="refreshBtn" class="iconBtn" type="button" title="Nu vernieuwen" aria-label="Nu vernieuwen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg>
+        </button>
+        <button id="settingsBtn" class="iconBtn iconBtnPrimary" type="button" title="Instellingen" aria-label="Instellingen openen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10"/><path d="M18 7h2"/><path d="M4 17h2"/><path d="M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="intro">
+        <div class="introText">
+          <div class="eyebrow"><span class="eyebrowLine"></span>Afdrukstation</div>
+          <h1 id="pageTitle">Klaar voor de volgende print</h1>
+          <p class="introSub">Facturen en PostNL-labels komen automatisch binnen. Kies een printer en druk af zodra ze klaarstaan.</p>
+        </div>
+        <div class="metaPanel">
+          <div class="metaLabel">Status</div>
+          <div id="autoSummary" class="metaValue">Automatisch printen aan</div>
+          <div id="lastCheck" class="metaSub">Nog niet gecontroleerd</div>
+        </div>
+      </section>
+
+      <div id="noticeBanner" class="noticeBanner hidden" role="alert">
+        <div class="noticeIcon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20h15.8a2 2 0 0 0 1.7-2.5L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        </div>
+        <div class="noticeText">
+          <strong id="noticeTitle">Verbinding nodig</strong>
+          <span id="noticeBody">Vul de backend-URL en het adminwachtwoord in.</span>
+        </div>
+        <button id="noticeSettingsBtn" class="btnSecondary btnSmall" type="button">Instellingen openen</button>
+      </div>
+
+      <section class="jobsGrid" aria-label="Printopdrachten">
+        <article class="jobCard" id="invoiceCard" data-kind="invoice">
+          <div class="jobHead">
+            <div class="jobIdentity">
+              <div class="jobIcon jobIconInvoice">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/></svg>
+              </div>
+              <div>
+                <div class="jobKicker">Document 1</div>
+                <h2 class="jobTitle">Factuur</h2>
+              </div>
+            </div>
+            <span id="invoiceBadge" class="badge badgeIdle hidden">Laatste opdracht</span>
+          </div>
+
+          <div id="invoiceEmpty" class="jobEmptyState">
+            <div class="emptyIllustration">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h3"/></svg>
+            </div>
+            <strong>Nog geen factuur ontvangen</strong>
+            <span>Zodra er een nieuwe factuur klaarstaat, verschijnt die hier.</span>
+          </div>
+
+          <div id="invoiceBody" class="jobBody hidden">
+            <div id="invoicePreviewFrame" class="previewFrame">
+              <div id="invoiceSheet" class="printSheet hidden">
+                <div id="invoiceSheetPage" class="printSheetPage">
+                  <img id="invoicePreview" class="previewImage hidden" alt="Voorbeeld van de factuur">
+                </div>
+              </div>
+              <span id="invoiceSheetBadge" class="printSheetBadge hidden"></span>
+              <div id="invoicePreviewSkeleton" class="previewState hidden"><span class="spinner"></span><span>Voorbeeld laden...</span></div>
+              <div id="invoicePreviewError" class="previewState previewStateError hidden">
+                <span id="invoicePreviewErrorText">Voorbeeld niet beschikbaar</span>
+                <button id="invoicePreviewRetry" class="linkBtn" type="button">Opnieuw proberen</button>
+              </div>
+              <div id="invoicePreviewEmpty" class="previewState hidden"><span>Geen voorbeeld</span></div>
+            </div>
+            <div class="jobMeta">
+              <div>
+                <div class="metaLabel">Bestelling</div>
+                <div id="invoiceOrder" class="orderNumber">—</div>
+              </div>
+              <div class="jobMetaRight">
+                <div id="invoiceMeta" class="jobTime">—</div>
+                <div id="invoicePrinterInfo" class="printerLine">Printer: nog niet gekozen</div>
+              </div>
+            </div>
+            <div id="invoiceStatusError" class="jobErrorLine hidden"></div>
+            <div class="jobActions">
+              <button id="invoicePrintBtn" class="btnPrimary" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V4h10v4"/><path d="M7 17H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/></svg>
+                <span class="btnLabel">Factuur printen</span>
+              </button>
+              <button id="invoiceOpenBtn" class="btnSecondary" type="button">Open PDF</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="jobCard jobCardLabel" id="labelCard" data-kind="label">
+          <div class="jobHead">
+            <div class="jobIdentity">
+              <div class="jobIcon jobIconLabel">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 12 4.8H5v7l8.6 8.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8Z"/><circle cx="8.5" cy="8.3" r="1.3"/><path d="M12.5 11.5l4 4"/></svg>
+              </div>
+              <div>
+                <div class="jobKicker">Document 2</div>
+                <h2 class="jobTitle">PostNL-label</h2>
+              </div>
+            </div>
+            <span id="labelBadge" class="badge badgeIdle hidden">Laatste opdracht</span>
+          </div>
+
+          <div id="labelEmpty" class="jobEmptyState">
+            <div class="emptyIllustration">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 12 4.8H5v7l8.6 8.6a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8Z"/><circle cx="8.5" cy="8.3" r="1.3"/><path d="M12.5 11.5l4 4"/></svg>
+            </div>
+            <strong>Nog geen label ontvangen</strong>
+            <span>Zodra er een nieuw verzendlabel klaarstaat, verschijnt die hier.</span>
+          </div>
+
+          <div id="labelBody" class="jobBody hidden">
+            <div id="labelPreviewFrame" class="previewFrame previewFrameLabel">
+              <div id="labelSheet" class="printSheet hidden">
+                <div id="labelSheetPage" class="printSheetPage">
+                  <img id="labelPreview" class="previewImage hidden" alt="Voorbeeld van het PostNL-label">
+                </div>
+              </div>
+              <span id="labelSheetBadge" class="printSheetBadge hidden"></span>
+              <div id="labelPreviewSkeleton" class="previewState hidden"><span class="spinner"></span><span>Voorbeeld laden...</span></div>
+              <div id="labelPreviewError" class="previewState previewStateError hidden">
+                <span id="labelPreviewErrorText">Voorbeeld niet beschikbaar</span>
+                <button id="labelPreviewRetry" class="linkBtn" type="button">Opnieuw proberen</button>
+              </div>
+              <div id="labelPreviewEmpty" class="previewState hidden"><span>Geen voorbeeld</span></div>
+            </div>
+            <div class="jobMeta">
+              <div>
+                <div class="metaLabel">Bestelling</div>
+                <div id="labelOrder" class="orderNumber">—</div>
+              </div>
+              <div class="jobMetaRight">
+                <div id="labelMeta" class="jobTime">—</div>
+                <div id="labelPrinterInfo" class="printerLine">Printer: nog niet gekozen</div>
+              </div>
+            </div>
+            <div id="labelStatusError" class="jobErrorLine hidden"></div>
+            <div class="jobActions">
+              <button id="labelPrintBtn" class="btnPrimary" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V4h10v4"/><path d="M7 17H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/></svg>
+                <span class="btnLabel">Label printen</span>
+              </button>
+              <button id="labelOpenBtn" class="btnSecondary" type="button">Open PDF</button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section class="activityCard" aria-label="Recente activiteit">
+        <div class="activityHead">
+          <div>
+            <div class="jobKicker">Logboek</div>
+            <h2 class="activityTitle">Recente activiteit</h2>
+          </div>
+          <span id="activityCount" class="activityCount">0</span>
+        </div>
+        <ul id="activityList" class="activityList">
+          <li class="activityEmpty">Nog geen activiteit.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="bottombar">
+      <div class="bottomInfo">
+        <span id="bottomAutoDot" class="miniDot"></span>
+        <span id="bottomAuto">Automatisch printen aan</span>
+      </div>
+      <div id="bottomPrinters" class="bottomPrinters">Factuur: — · Label: —</div>
+    </footer>
+  </div>
+
+  <div id="overlay" class="overlay" aria-hidden="true"></div>
+
+  <aside id="settingsDrawer" class="drawer" aria-hidden="true" aria-labelledby="settingsTitle">
+    <div class="drawerHead">
+      <div>
+        <div class="jobKicker">Configuratie</div>
+        <h2 id="settingsTitle" class="drawerTitle">Instellingen</h2>
+      </div>
+      <button id="closeSettingsBtn" class="iconBtn iconBtnLight" type="button" aria-label="Instellingen sluiten">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <form id="settingsForm" class="drawerForm" novalidate>
+      <section class="formSection">
+        <div class="formSectionTitle">Verbinding</div>
+        <label class="field">
+          <span class="fieldLabel">Backend-URL</span>
+          <input id="settingsBackendUrl" class="input" type="url" inputmode="url" spellcheck="false" autocomplete="url" placeholder="https://...">
+        </label>
+        <label class="field">
+          <span class="fieldLabel">Adminwachtwoord</span>
+          <input id="settingsPassword" class="input" type="password" autocomplete="new-password" placeholder="Adminwachtwoord">
+          <span id="passwordHint" class="fieldHint"></span>
+        </label>
+      </section>
+
+      <section class="formSection">
+        <div class="formSectionHead">
+          <div class="formSectionTitle">Printers</div>
+          <button id="refreshPrintersBtn" class="linkBtn" type="button">Printers vernieuwen</button>
+        </div>
+        <label class="field">
+          <span class="fieldLabel">Factuurprinter (gewone printer)</span>
+          <select id="settingsInvoicePrinter" class="input select"></select>
+        </label>
+        <label class="field">
+          <span class="fieldLabel">Labelprinter (PostNL)</span>
+          <select id="settingsLabelPrinter" class="input select"></select>
+        </label>
+        <span id="printerHint" class="fieldHint">Kies voor elk document de juiste printer.</span>
+      </section>
+
+      <section class="formSection">
+        <div class="formSectionTitle">Gedrag</div>
+        <div class="toggleRow">
+          <div>
+            <div class="toggleTitle">Automatisch printen</div>
+            <div class="toggleDesc">Nieuwe opdrachten waarvoor Chrome uit staat gaan direct naar de gekozen printers.</div>
+          </div>
+          <label class="switch">
+            <input id="settingsAutoPrint" type="checkbox">
+            <span class="switchSlider"></span>
+            <span class="srOnly">Automatisch printen</span>
+          </label>
+        </div>
+        <div class="toggleRow">
+          <div>
+            <div class="toggleTitle">Betaalde Shopify-bestellingen</div>
+            <div class="toggleDesc">Verwerk echte bestellingen op dit printstation. Vereist activering op de server.</div>
+          </div>
+          <label class="switch">
+            <input id="settingsProductionOrders" type="checkbox">
+            <span class="switchSlider"></span>
+            <span class="srOnly">Betaalde Shopify-bestellingen</span>
+          </label>
+        </div>
+        <div class="toggleRow">
+          <div>
+            <div class="toggleTitle">Open factuur in Chrome</div>
+            <div class="toggleDesc">Nieuwe facturen openen automatisch als PDF in Google Chrome in plaats van te printen.</div>
+          </div>
+          <label class="switch">
+            <input id="settingsOpenInChromeInvoice" type="checkbox">
+            <span class="switchSlider"></span>
+            <span class="srOnly">Open factuur in Chrome</span>
+          </label>
+        </div>
+        <div class="toggleRow">
+          <div>
+            <div class="toggleTitle">Open PostNL-label in Chrome</div>
+            <div class="toggleDesc">Nieuwe PostNL-labels openen automatisch als PDF in Google Chrome in plaats van te printen.</div>
+          </div>
+          <label class="switch">
+            <input id="settingsOpenInChromeLabel" type="checkbox">
+            <span class="switchSlider"></span>
+            <span class="srOnly">Open PostNL-label in Chrome</span>
+          </label>
+        </div>
+        <div class="toggleRow">
+          <div>
+            <div class="toggleTitle">Automatisch starten</div>
+            <div class="toggleDesc">Start het printstation bij het inloggen op deze computer.</div>
+          </div>
+          <label class="switch">
+            <input id="settingsAutoStart" type="checkbox">
+            <span class="switchSlider"></span>
+            <span class="srOnly">Automatisch starten</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="formSection formSectionTest">
+        <div class="formSectionTitle">Testopdracht</div>
+        <p class="testDesc">Stuurt via de testwebhook een testfactuur en een PostNL-sandboxlabel. De test gebruikt de opgeslagen printer- en papierinstellingen.</p>
+        <button id="sendTestBtn" class="btnSecondary btnFull" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
+          <span>Testwebhook sturen</span>
+        </button>
+        <p id="testDestinations" class="fieldHint"></p>
+        <span id="sendTestStatus" class="fieldHint" aria-live="polite"></span>
+      </section>
+
+      <div id="settingsError" class="settingsError hidden" role="alert"></div>
+
+      <div class="drawerFooter">
+        <button id="cancelSettingsBtn" class="btnSecondary" type="button">Annuleren</button>
+        <button id="saveSettingsBtn" class="btnPrimary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+          <span class="btnLabel">Instellingen opslaan</span>
+        </button>
+      </div>
+    </form>
+  </aside>
+
+  <aside id="printDrawer" class="drawer" aria-hidden="true" aria-labelledby="printSettingsTitle">
+    <div class="drawerHead">
+      <div>
+        <div class="jobKicker">Afdrukopties</div>
+        <h2 id="printSettingsTitle" class="drawerTitle">Printinstellingen</h2>
+      </div>
+      <button id="closePrintSettingsBtn" class="iconBtn iconBtnLight" type="button" aria-label="Printinstellingen sluiten">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></svg>
+      </button>
+    </div>
+
+    <form id="printSettingsForm" class="drawerForm" novalidate>
+      <div class="livePreview" id="livePreview" aria-label="Live voorbeeld van de afdruk">
+        <div class="livePreviewHead">
+          <span class="formSectionTitle">Live voorbeeld</span>
+          <span class="livePreviewHint">Past zich direct aan</span>
+        </div>
+        <div class="livePreviewGrid">
+          <div class="livePreviewItem">
+            <div id="drawerInvoiceStage" class="livePreviewStage">
+              <div id="drawerInvoiceSheet" class="printSheet printSheetMini">
+                <div id="drawerInvoiceSheetPage" class="printSheetPage">
+                  <img id="drawerInvoiceImage" class="previewImage hidden" alt="">
+                  <span id="drawerInvoiceFallback" class="printSheetFallback">Factuur</span>
+                </div>
+              </div>
+            </div>
+            <div class="livePreviewLabel">Factuur</div>
+            <div id="drawerInvoiceMeta" class="livePreviewMeta">A4 · Auto · 1×</div>
+          </div>
+          <div class="livePreviewItem">
+            <div id="drawerLabelStage" class="livePreviewStage livePreviewStageLabel">
+              <div id="drawerLabelSheet" class="printSheet printSheetMini">
+                <div id="drawerLabelSheetPage" class="printSheetPage">
+                  <img id="drawerLabelImage" class="previewImage hidden" alt="">
+                  <span id="drawerLabelFallback" class="printSheetFallback">PostNL-label</span>
+                </div>
+              </div>
+            </div>
+            <div class="livePreviewLabel">PostNL-label</div>
+            <div id="drawerLabelMeta" class="livePreviewMeta">Printerstandaard · Auto · 1×</div>
+          </div>
+        </div>
+      </div>
+
+      <section class="formSection">
+        <div class="formSectionTitle">Factuur</div>
+        <label class="field">
+          <span class="fieldLabel">Papierformaat</span>
+          <select id="printInvoicePaper" class="input select">
+            <option value="A4">A4 (210 × 297 mm)</option>
+            <option value="A5">A5 (148 × 210 mm)</option>
+            <option value="A6">A6 (105 × 148 mm)</option>
+            <option value="Letter">Letter (216 × 279 mm)</option>
+            <option value="Legal">Legal (216 × 356 mm)</option>
+            <option value="custom">Aangepast (mm)</option>
+          </select>
+        </label>
+        <div id="printInvoiceCustom" class="customSizeRow hidden">
+          <label class="field">
+            <span class="fieldLabel">Breedte (mm)</span>
+            <input id="printInvoiceWidth" class="input" type="number" min="50" max="500" step="0.5" inputmode="decimal">
+          </label>
+          <label class="field">
+            <span class="fieldLabel">Hoogte (mm)</span>
+            <input id="printInvoiceHeight" class="input" type="number" min="50" max="500" step="0.5" inputmode="decimal">
+          </label>
+        </div>
+        <label class="field">
+          <span class="fieldLabel">Afdrukstand</span>
+          <select id="printInvoiceOrientation" class="input select">
+            <option value="auto">Automatisch (zoals in PDF)</option>
+            <option value="portrait">Staand</option>
+            <option value="landscape">Liggend</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="fieldLabel">Dubbelzijdig</span>
+          <select id="printInvoiceDuplex" class="input select">
+            <option value="default">Printerstandaard</option>
+            <option value="simplex">Eénzijdig</option>
+            <option value="longEdge">Dubbelzijdig — lange zijde</option>
+            <option value="shortEdge">Dubbelzijdig — korte zijde</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="fieldLabel">Exemplaren</span>
+          <input id="printInvoiceCopies" class="input" type="number" min="1" max="10" step="1" inputmode="numeric">
+        </label>
+      </section>
+
+      <section class="formSection">
+        <div class="formSectionTitle">PostNL-label</div>
+        <label class="field">
+          <span class="fieldLabel">Formaat</span>
+          <select id="printLabelPaper" class="input select">
+            <option value="default">Printerstandaard (aanbevolen)</option>
+            <option value="100x150">10 × 15 cm (100 × 150 mm)</option>
+            <option value="4x6">4 × 6 inch (101,6 × 152,4 mm)</option>
+            <option value="A6">A6 (105 × 148 mm)</option>
+            <option value="custom">Aangepast (mm)</option>
+          </select>
+        </label>
+        <div id="printLabelCustom" class="customSizeRow hidden">
+          <label class="field">
+            <span class="fieldLabel">Breedte (mm)</span>
+            <input id="printLabelWidth" class="input" type="number" min="20" max="300" step="0.5" inputmode="decimal">
+          </label>
+          <label class="field">
+            <span class="fieldLabel">Hoogte (mm)</span>
+            <input id="printLabelHeight" class="input" type="number" min="20" max="300" step="0.5" inputmode="decimal">
+          </label>
+        </div>
+        <label class="field">
+          <span class="fieldLabel">Afdrukstand</span>
+          <select id="printLabelOrientation" class="input select">
+            <option value="auto">Automatisch (zoals in PDF)</option>
+            <option value="portrait">Staand</option>
+            <option value="landscape">Liggend</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="fieldLabel">Label draaien (rechtsom)</span>
+          <select id="printLabelRotation" class="input select">
+            <option value="0">0° (zoals in PDF)</option>
+            <option value="90">90°</option>
+            <option value="180">180°</option>
+            <option value="270">270°</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="fieldLabel">Exemplaren</span>
+          <input id="printLabelCopies" class="input" type="number" min="1" max="10" step="1" inputmode="numeric">
+        </label>
+        <label class="field">
+          <span class="fieldLabel">Printdichtheid</span>
+          <select id="printLabelDensity" class="input select">
+            <option value="100">100% — Normaal</option>
+            <option value="90">90% — Iets lichter</option>
+            <option value="80">80% — Lichter</option>
+            <option value="70">70% — Extra licht</option>
+            <option value="60">60% — Zeer licht</option>
+            <option value="50">50% — Minst dicht</option>
+          </select>
+          <span class="fieldHint">Lager maakt de bedrukking lichter, bijvoorbeeld als het verzendlabel te dik gedrukt wordt en daardoor minder goed scant.</span>
+        </label>
+      </section>
+
+      <p class="fieldHint">Deze instellingen gelden bij het printen. De printer en het stuurprogramma moeten het gekozen formaat ondersteunen.</p>
+
+      <div id="printSettingsError" class="settingsError hidden" role="alert"></div>
+
+      <div class="drawerFooter">
+        <button id="cancelPrintSettingsBtn" class="btnSecondary" type="button">Annuleren</button>
+        <button id="savePrintSettingsBtn" class="btnPrimary" type="submit">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>
+          <span class="btnLabel">Opslaan</span>
+        </button>
+      </div>
+    </form>
+  </aside>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

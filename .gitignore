@@ -23,3 +23,6 @@ playwright-report/
 windows-print-agent/config.json
 windows-print-agent/node_modules/
 windows-print-agent/dist/
+
+print-station/node_modules/
+print-station/dist/

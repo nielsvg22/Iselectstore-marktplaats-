@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { enqueuePaidPostnlOrder } from "@/lib/postnl/autoQueue";
+import { automaticPostnlRates, isAutomaticPostnlEnabled } from "@/lib/postnl/autoEligibility";
+import { markPrintstationInvoiceReady, productionPrintingEnabled, registerPrintstationOrder } from "@/lib/printMobile/production";
 import { createInvoiceFromOrder } from "@/lib/invoices/fromOrder";
 import { verifyShopifyWebhookHmac } from "@/lib/soldImage/webhookAuth";
 
@@ -52,6 +54,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Ongeldige Shopify-order-ID." }, { status: 400 });
   }
 
+  const printOrder = productionPrintingEnabled() && order.test !== true && order.financial_status === "paid";
+  if (printOrder) {
+    const wantsLabel = isAutomaticPostnlEnabled() && Array.isArray(order.shipping_lines) &&
+      order.shipping_lines.some(line => automaticPostnlRates().includes(line.title ?? ""));
+    await registerPrintstationOrder(shop, order.admin_graphql_api_id, order.name, wantsLabel);
+  }
+
   let postnlQueueFailed = false;
   if (order.test !== true && order.financial_status === "paid" && Array.isArray(order.shipping_lines)) {
     await enqueuePaidPostnlOrder(shop, order.admin_graphql_api_id, order.name,
@@ -98,6 +107,7 @@ export async function POST(request: NextRequest) {
       taxable: item.taxable,
     })),
   }, order.test !== true);
+  if (printOrder && result.created) await markPrintstationInvoiceReady(shop, order.admin_graphql_api_id);
   if (postnlQueueFailed) return queueError();
   if (!result.created) return NextResponse.json({ skipped: result.reason });
   return NextResponse.json({ ok: true });

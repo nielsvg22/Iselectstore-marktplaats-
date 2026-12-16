@@ -16,12 +16,16 @@ export interface MobilePrintJob {
   created_at: string;
 }
 
-export async function createMobilePrintJob(orderNumber: string, pdfBytes: Uint8Array, kind: MobilePrintJobKind): Promise<number> {
-  const rows = await query<{ id: number }>(
-    `INSERT INTO mobile_print_jobs (order_number, pdf_data, kind) VALUES ($1, $2, $3) RETURNING id`,
-    [orderNumber, Buffer.from(pdfBytes), kind]
+export async function createMobilePrintTestJobs(orderNumber: string, invoice: Uint8Array, label: Uint8Array) {
+  const rows = await query<{ id: number; kind: MobilePrintJobKind }>(
+    `INSERT INTO mobile_print_jobs (order_number, pdf_data, kind)
+     VALUES ($1, $2, 'invoice'), ($1, $3, 'label') RETURNING id, kind`,
+    [orderNumber, Buffer.from(invoice), Buffer.from(label)]
   );
-  return rows[0].id;
+  return {
+    invoiceJobId: rows.find(row => row.kind === "invoice")!.id,
+    labelJobId: rows.find(row => row.kind === "label")!.id,
+  };
 }
 
 /** Twan prints the invoice on a normal printer and the label on a label
