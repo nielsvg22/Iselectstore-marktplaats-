@@ -152,7 +152,9 @@ export async function POST(req: NextRequest) {
     // Shopify retry the delivery — stacking MORE of this same work on top
     // and tipping the account over its 2-req/s Admin API rate limit
     // (confirmed live: 429 "Exceeded 2 calls per second").
-    if (product.status === "active" && !isWoocommerceImport) {
+    // Also gated on GOEDGEPLAATST_AUTO_SYNC_ENABLED (default true) — same
+    // flag and reasoning as in products-update/route.ts.
+    if (product.status === "active" && !isWoocommerceImport && process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED !== "false") {
       const imagesUnchanged = watermarkResult?.processed === 0 && watermarkResult.errors === 0;
       autoCreateGoedgeplaatstConceptAd(productId, { listingData: imagesUnchanged ? listingData : undefined }).catch(() => {
         /* autoCreateGoedgeplaatstConceptAd already logs its own failures */

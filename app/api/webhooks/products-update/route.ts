@@ -166,7 +166,12 @@ export async function POST(req: NextRequest) {
   // watermark image forever otherwise (nothing else ever re-visits an
   // already-linked product) — that case forces a real image resync.
   if (hasPositiveInventory(product)) {
-    if (product.status === "active" && !isWoocommerceImport) {
+    // Gated on GOEDGEPLAATST_AUTO_SYNC_ENABLED (default true) so this can be
+    // switched off temporarily — e.g. during a bulk edit expected to touch
+    // every product (like a one-off margin/btw field flip) — without that
+    // edit's own products/update webhooks silently creating/republishing
+    // GoedGeplaatst ads for every one of them.
+    if (product.status === "active" && !isWoocommerceImport && process.env.GOEDGEPLAATST_AUTO_SYNC_ENABLED !== "false") {
       const existingLink = await getLinkForShopifyProduct(productId).catch(() => null);
       // concept_status="error" rows store goedgeplaatst_ad_id="0" as a
       // placeholder (truthy string!) — only a genuinely succeeded concept
@@ -197,37 +202,43 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Covers the common create-then-add-photos flow: products-create fired
-    // with zero images (so autoPostProductToInstagram skipped), the photos
-    // landed in this update. Own idempotency guard (instagram_post table)
-    // means this is a cheap no-op on every later update once posted.
-    // UNLIKE TikTok/Facebook below, deliberately NOT gated on
-    // isWoocommerceImport (explicit 2026-12-14 decision) — a product still
-    // managed by the old BestBuyPhone.nl webshop gets promoted on Instagram
-    // the same as any other product; only the marketplace listings and the
-    // other social channels stay excluded. Deliberately NOT awaited — see
-    // the matching comment in app/api/webhooks/products-create/route.ts for
-    // why (the function's own grace-period delay must not hold up this
-    // webhook response).
-    autoPostProductToInstagram(productId, product.created_at).catch(() => {
-      /* autoPostProductToInstagram already logs its own failures */
-    });
-
-    if (!isWoocommerceImport) {
-      // Same create-then-add-photos coverage as above, for TikTok — own
-      // idempotency guard (tiktok_post table) means this is a cheap no-op on
-      // every later update once posted. Also not awaited, same reason.
-      autoPostProductToTiktok(productId).catch(() => {
-        /* autoPostProductToTiktok already logs its own failures */
+    // Gated on SOCIAL_AUTO_POST_ENABLED (default true), same flag and same
+    // reasoning as in products-create/route.ts — lets these be switched off
+    // temporarily without touching the GoedGeplaatst/inventory/lifecycle
+    // logic above.
+    if (process.env.SOCIAL_AUTO_POST_ENABLED !== "false") {
+      // Covers the common create-then-add-photos flow: products-create fired
+      // with zero images (so autoPostProductToInstagram skipped), the photos
+      // landed in this update. Own idempotency guard (instagram_post table)
+      // means this is a cheap no-op on every later update once posted.
+      // UNLIKE TikTok/Facebook below, deliberately NOT gated on
+      // isWoocommerceImport (explicit 2026-12-14 decision) — a product still
+      // managed by the old BestBuyPhone.nl webshop gets promoted on Instagram
+      // the same as any other product; only the marketplace listings and the
+      // other social channels stay excluded. Deliberately NOT awaited — see
+      // the matching comment in app/api/webhooks/products-create/route.ts for
+      // why (the function's own grace-period delay must not hold up this
+      // webhook response).
+      autoPostProductToInstagram(productId, product.created_at).catch(() => {
+        /* autoPostProductToInstagram already logs its own failures */
       });
 
-      // Same create-then-add-photos coverage as above, for the Facebook
-      // Page — own idempotency guard (facebook_post table) means this is a
-      // cheap no-op on every later update once posted. Also not awaited,
-      // same reason.
-      autoPostProductToFacebook(productId).catch(() => {
-        /* autoPostProductToFacebook already logs its own failures */
-      });
+      if (!isWoocommerceImport) {
+        // Same create-then-add-photos coverage as above, for TikTok — own
+        // idempotency guard (tiktok_post table) means this is a cheap no-op on
+        // every later update once posted. Also not awaited, same reason.
+        autoPostProductToTiktok(productId).catch(() => {
+          /* autoPostProductToTiktok already logs its own failures */
+        });
+
+        // Same create-then-add-photos coverage as above, for the Facebook
+        // Page — own idempotency guard (facebook_post table) means this is a
+        // cheap no-op on every later update once posted. Also not awaited,
+        // same reason.
+        autoPostProductToFacebook(productId).catch(() => {
+          /* autoPostProductToFacebook already logs its own failures */
+        });
+      }
     }
   }
 
