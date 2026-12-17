@@ -1,3 +1,4 @@
+import { allowTiktokWebhook } from "./autoGate";
 import { buildProductPreview } from "../marktplaats/orchestrator";
 import { postToTiktok } from "./service";
 import { buildTiktokCaption } from "./captionBuilder";
@@ -49,6 +50,7 @@ function toTiktokSafeImageUrl(url: string): string {
  *    lib/tiktok/config.ts.
  */
 export async function autoPostProductToTiktok(shopifyProductId: string): Promise<void> {
+  if (!allowTiktokWebhook(process.env)) return;
   let claimed = false;
   try {
     const claim = await query<{ id: number }>(
