@@ -1057,6 +1057,7 @@ async function buildDensityPdf(pdfBuffer, kind, settings) {
     orderNumber: "",
     pdfBuffer,
     settings: JSON.parse(JSON.stringify(settings)),
+    rawPages: true,
   });
   try {
     const port = await ensureChromePrintServer();
@@ -1069,6 +1070,8 @@ async function buildDensityPdf(pdfBuffer, kind, settings) {
     if (!(widthMm > 0 && heightMm > 0)) throw new Error("Papierformaat kon niet worden bepaald.");
     const pageWidth = (widthMm / 25.4) * 72;
     const pageHeight = (heightMm / 25.4) * 72;
+    const settingsRotation = Number(settings && settings.rotation) || 0;
+    const pageRotation = [90, 180, 270].includes(settingsRotation) ? settingsRotation : 0;
     const pdf = await PDFDocument.create();
     for (const dataUrl of pages) {
       const match = /^data:image\/png;base64,(.+)$/s.exec(String(dataUrl || ""));
@@ -1076,6 +1079,7 @@ async function buildDensityPdf(pdfBuffer, kind, settings) {
       const png = await pdf.embedPng(Buffer.from(match[1], "base64"));
       const page = pdf.addPage([pageWidth, pageHeight]);
       page.drawImage(png, { x: 0, y: 0, width: pageWidth, height: pageHeight });
+      if (pageRotation) page.setRotation(degrees(pageRotation));
     }
     return Buffer.from(await pdf.save());
   } finally {
@@ -1088,10 +1092,9 @@ async function printPdfFile(filePath, printerName, kind, settings, sourceBuffer)
     // Zelfde route als het bewezen Mac-script: CUPS lp. De labelrotatie zit
     // al in de PDF (/Rotate); de gekozen printinstellingen gaan als lp-opties mee.
     // lp print de PDF ongewijzigd, dus Printdichtheid wordt hier niet toegepast.
-    // Daarom eerst via de afdrukpagina renderen (zoals Windows) en de lichte
-    // pagina-afbeeldingen als PDF naar lp sturen.
+    // Daarom eerst de pagina's met de afdrukpagina lichter maken en als PDF
+    // met dezelfde /Rotate naar lp sturen.
     let lpFilePath = filePath;
-    let lpSettings = settings;
     const tempPaths = [];
     try {
       if (kind === "label" && labelPrintDensity(kind, settings) < 100) {
@@ -1104,10 +1107,8 @@ async function printPdfFile(filePath, printerName, kind, settings, sourceBuffer)
         );
         await fs.promises.writeFile(lpFilePath, densityPdf);
         tempPaths.push(lpFilePath);
-        // De gerenderde pagina heeft al de juiste stand; geen extra lp-rotatie.
-        lpSettings = { ...settings, orientation: "auto" };
       }
-      const args = buildLpArgs(lpFilePath, printerName, kind, lpSettings);
+      const args = buildLpArgs(lpFilePath, printerName, kind, settings);
       const { stdout } = await execFileAsync("lp", args, { timeout: 30000 });
       return { method: "lp", detail: String(stdout || "").trim() };
     } catch (err) {

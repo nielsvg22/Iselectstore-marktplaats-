@@ -32,6 +32,7 @@ function buildChromePrintHtml(entry) {
     docTitle,
     orderNumber,
     settings: (entry && entry.settings) || {},
+    rawPages: Boolean(entry && entry.rawPages),
     pdfBase64: Buffer.from((entry && entry.pdfBuffer) || []).toString("base64"),
   };
 
@@ -332,9 +333,16 @@ async function boot() {
       height: naturalViewport.height * MM_PER_PT,
     };
     const settings = job.settings || {};
-    const explicitRotation = job.kind === "label" ? Number(settings.rotation) || 0 : 0;
+    const rawPages = job.rawPages === true;
+    const explicitRotation = !rawPages && job.kind === "label" ? Number(settings.rotation) || 0 : 0;
     const rotatedMm = explicitRotation % 180 ? { width: naturalMm.height, height: naturalMm.width } : naturalMm;
-    const sheet = resolveSheet(job.kind, settings, rotatedMm);
+    const sheet = rawPages
+      ? {
+          width: naturalMm.width,
+          height: naturalMm.height,
+          orientation: naturalMm.width > naturalMm.height ? "landscape" : "portrait",
+        }
+      : resolveSheet(job.kind, settings, rotatedMm);
 
     const pageStyle = document.createElement("style");
     pageStyle.textContent = "@page { size: " + fmtMm(sheet.width) + "mm " + fmtMm(sheet.height) + "mm; margin: 0; }";
@@ -355,7 +363,7 @@ async function boot() {
       const natural = page.getViewport({ scale: 1 });
       const pageLandscape = natural.width > natural.height;
       let rotation = (natural.rotation + explicitRotation) % 360;
-      if (!explicitRotation && pageLandscape !== targetLandscape) rotation = (rotation + 90) % 360;
+      if (!rawPages && !explicitRotation && pageLandscape !== targetLandscape) rotation = (rotation + 90) % 360;
       const viewport = page.getViewport({ scale: scale, rotation: rotation });
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.ceil(viewport.width));
