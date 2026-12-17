@@ -26,6 +26,7 @@ const { pathToFileURL } = require("url");
 const { promisify } = require("util");
 const { CHROME_PRINT_APP_JS, buildChromePrintHtml } = require("./chromePrintPage");
 const { buildWindowsPrintEncodedCommand } = require("./windowsPrint");
+const { applyDensityImages } = require("./densityPdf");
 
 const execFileAsync = promisify(execFile);
 
@@ -1057,31 +1058,14 @@ async function buildDensityPdf(pdfBuffer, kind, settings) {
     orderNumber: "",
     pdfBuffer,
     settings: JSON.parse(JSON.stringify(settings)),
-    rawPages: true,
+    preserveGeometry: true,
   });
   try {
     const port = await ensureChromePrintServer();
     const rendered = await renderPdfForWindowsPrint(port, renderToken);
     const pages = Array.isArray(rendered.pages) ? rendered.pages : [];
-    if (!pages.length) throw new Error("De PDF heeft geen pagina's.");
-    const sheet = rendered.sheet || {};
-    const widthMm = Number(sheet.width);
-    const heightMm = Number(sheet.height);
-    if (!(widthMm > 0 && heightMm > 0)) throw new Error("Papierformaat kon niet worden bepaald.");
-    const pageWidth = (widthMm / 25.4) * 72;
-    const pageHeight = (heightMm / 25.4) * 72;
-    const settingsRotation = Number(settings && settings.rotation) || 0;
-    const pageRotation = [90, 180, 270].includes(settingsRotation) ? settingsRotation : 0;
-    const pdf = await PDFDocument.create();
-    for (const dataUrl of pages) {
-      const match = /^data:image\/png;base64,(.+)$/s.exec(String(dataUrl || ""));
-      if (!match) throw new Error("PDF-pagina kon niet worden voorbereid.");
-      const png = await pdf.embedPng(Buffer.from(match[1], "base64"));
-      const page = pdf.addPage([pageWidth, pageHeight]);
-      page.drawImage(png, { x: 0, y: 0, width: pageWidth, height: pageHeight });
-      if (pageRotation) page.setRotation(degrees(pageRotation));
-    }
-    return Buffer.from(await pdf.save());
+    const pageBoxes = Array.isArray(rendered.pageBoxes) ? rendered.pageBoxes : [];
+    return await applyDensityImages(pdfBuffer, pages, pageBoxes);
   } finally {
     chromePrintPages.delete(renderToken);
   }
@@ -1091,26 +1075,35 @@ async function printPdfFile(filePath, printerName, kind, settings, sourceBuffer)
   if (process.platform === "darwin") {
     // Zelfde route als het bewezen Mac-script: CUPS lp. De labelrotatie zit
     // al in de PDF (/Rotate); de gekozen printinstellingen gaan als lp-opties mee.
-    // lp print de PDF ongewijzigd, dus Printdichtheid wordt hier niet toegepast.
-    // Daarom eerst de pagina's met de afdrukpagina lichter maken en als PDF
-    // met dezelfde /Rotate naar lp sturen.
+    // lp print de PDF ongewijzigd. Printdichtheid onder 100% maakt daarom alleen
+    // de pagina-inhoud lichter; de originele paginageometrie, page boxes en
+    // /Rotate blijven behouden en de lp-opties blijven gelijk aan vóór 1.1.0.
     let lpFilePath = filePath;
+    let densityWarning = "";
     const tempPaths = [];
     try {
       if (kind === "label" && labelPrintDensity(kind, settings) < 100) {
-        const original = sourceBuffer || (await fs.promises.readFile(filePath));
-        const densityPdf = await buildDensityPdf(original, kind, settings);
-        await fs.promises.mkdir(cacheDir(), { recursive: true });
-        lpFilePath = path.join(
-          cacheDir(),
-          `label-${Date.now()}-${crypto.randomBytes(4).toString("hex")}-density-${labelPrintDensity(kind, settings)}.pdf`
-        );
-        await fs.promises.writeFile(lpFilePath, densityPdf);
-        tempPaths.push(lpFilePath);
+        try {
+          const original = await fs.promises.readFile(filePath);
+          const densityPdf = await buildDensityPdf(original, kind, settings);
+          await fs.promises.mkdir(cacheDir(), { recursive: true });
+          lpFilePath = path.join(
+            cacheDir(),
+            `label-${Date.now()}-${crypto.randomBytes(4).toString("hex")}-density-${labelPrintDensity(kind, settings)}.pdf`
+          );
+          await fs.promises.writeFile(lpFilePath, densityPdf);
+          tempPaths.push(lpFilePath);
+        } catch (densityError) {
+          lpFilePath = filePath;
+          densityWarning =
+            "Printdichtheid niet toegepast; label in originele kwaliteit geprint " +
+            `(${densityError instanceof Error ? densityError.message : String(densityError)}).`;
+          console.warn(densityWarning);
+        }
       }
       const args = buildLpArgs(lpFilePath, printerName, kind, settings);
       const { stdout } = await execFileAsync("lp", args, { timeout: 30000 });
-      return { method: "lp", detail: String(stdout || "").trim() };
+      return { method: "lp", detail: String(stdout || "").trim(), warning: densityWarning };
     } catch (err) {
       const detail = String(err.stderr || err.message || "").trim();
       throw new Error(`lp-fout: ${detail.slice(0, 300) || "onbekende fout"}`);
@@ -1197,8 +1190,7 @@ async function printJobInternal(kind, jobId, productionJob) {
   try {
     const downloaded = await downloadJobPdf(kind, job.id, productionJob?.token);
     let filePath = downloaded.filePath;
-    const densityRenderHandlesRotation = process.platform === "darwin" && kind === "label" && labelPrintDensity(kind, settings) < 100;
-    if (process.platform !== "win32" && kind === "label" && settings.rotation && !densityRenderHandlesRotation) {
+    if (process.platform !== "win32" && kind === "label" && settings.rotation) {
       const pdf = await PDFDocument.load(downloaded.buffer);
       for (const page of pdf.getPages()) {
         page.setRotation(degrees((page.getRotation().angle + settings.rotation) % 360));
@@ -1206,11 +1198,14 @@ async function printJobInternal(kind, jobId, productionJob) {
       filePath = path.join(cacheDir(), `${productionJob ? "shopify-" : ""}label-${job.id}-rotate-${settings.rotation}.pdf`);
       await fs.promises.writeFile(filePath, await pdf.save());
     }
-    await printPdfFile(filePath, printer, kind, settings, downloaded.buffer);
+    const printResult = await printPdfFile(filePath, printer, kind, settings, downloaded.buffer);
     job.status = "printed";
     job.statusMessage = `Afdruktaak aangeboden aan ${printer}.`;
     job.printedAt = new Date().toISOString();
     addEvent(`${jobLabel(kind)} ${job.orderNumber} aangeboden aan ${printer}.`, "success", kind);
+    if (printResult && printResult.warning) {
+      addEvent(`${jobLabel(kind)} ${job.orderNumber}: ${printResult.warning}`, "error", kind);
+    }
     broadcast();
     return { ok: true, printer };
   } catch (err) {
