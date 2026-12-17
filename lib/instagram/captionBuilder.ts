@@ -57,6 +57,7 @@ export function buildInstagramCaption(preview: ProductPreview): string {
 
   const shopifyTitle = preview.goedgeplaatstTitle.split("/")[0].trim() || preview.shopifyTitle;
   lines.push(`🔔 NIEUW! - ${shopifyTitle}`);
+  lines.push(`💶 €${preview.price.toFixed(2).replace(".", ",")}`);
   lines.push("");
 
   const facts = FACT_ORDER.map((key) => {

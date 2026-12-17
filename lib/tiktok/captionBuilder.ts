@@ -63,6 +63,7 @@ function buildDescription(preview: ProductPreview): string {
   const lines: string[] = [];
 
   lines.push(`🔔 NIEUW! - ${preview.shopifyTitle}`);
+  lines.push(`💶 €${preview.price.toFixed(2).replace(".", ",")}`);
   lines.push("");
 
   const facts = FACT_ORDER.map((key) => {
