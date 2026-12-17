@@ -135,6 +135,12 @@ function clampInt(value, min, max, fallback) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
+function labelPrintDensity(kind, settings) {
+  if (kind !== "label") return 100;
+  const density = Number(settings && settings.printDensity);
+  return PRINT_DENSITIES.has(density) ? density : 100;
+}
+
 function normalizePrintSettings(raw) {
   const defaults = defaultPrintSettings();
   const src = raw && typeof raw === "object" ? raw : {};
@@ -1041,17 +1047,80 @@ async function printPdfOnWindows(pdfBuffer, printerName, kind, settings) {
   }
 }
 
+async function buildDensityPdf(pdfBuffer, kind, settings) {
+  if (!fs.existsSync(path.join(PDFJS_DIR, "build", "pdf.min.mjs"))) {
+    throw new Error("Chrome-afdrukpagina ontbreekt. Voer 'npm install' uit in de map print-station.");
+  }
+  const renderToken = crypto.randomBytes(24).toString("hex");
+  chromePrintPages.set(renderToken, {
+    kind,
+    orderNumber: "",
+    pdfBuffer,
+    settings: JSON.parse(JSON.stringify(settings)),
+  });
+  try {
+    const port = await ensureChromePrintServer();
+    const rendered = await renderPdfForWindowsPrint(port, renderToken);
+    const pages = Array.isArray(rendered.pages) ? rendered.pages : [];
+    if (!pages.length) throw new Error("De PDF heeft geen pagina's.");
+    const sheet = rendered.sheet || {};
+    const widthMm = Number(sheet.width);
+    const heightMm = Number(sheet.height);
+    if (!(widthMm > 0 && heightMm > 0)) throw new Error("Papierformaat kon niet worden bepaald.");
+    const pageWidth = (widthMm / 25.4) * 72;
+    const pageHeight = (heightMm / 25.4) * 72;
+    const pdf = await PDFDocument.create();
+    for (const dataUrl of pages) {
+      const match = /^data:image\/png;base64,(.+)$/s.exec(String(dataUrl || ""));
+      if (!match) throw new Error("PDF-pagina kon niet worden voorbereid.");
+      const png = await pdf.embedPng(Buffer.from(match[1], "base64"));
+      const page = pdf.addPage([pageWidth, pageHeight]);
+      page.drawImage(png, { x: 0, y: 0, width: pageWidth, height: pageHeight });
+    }
+    return Buffer.from(await pdf.save());
+  } finally {
+    chromePrintPages.delete(renderToken);
+  }
+}
+
 async function printPdfFile(filePath, printerName, kind, settings, sourceBuffer) {
   if (process.platform === "darwin") {
     // Zelfde route als het bewezen Mac-script: CUPS lp. De labelrotatie zit
     // al in de PDF (/Rotate); de gekozen printinstellingen gaan als lp-opties mee.
+    // lp print de PDF ongewijzigd, dus Printdichtheid wordt hier niet toegepast.
+    // Daarom eerst via de afdrukpagina renderen (zoals Windows) en de lichte
+    // pagina-afbeeldingen als PDF naar lp sturen.
+    let lpFilePath = filePath;
+    let lpSettings = settings;
+    const tempPaths = [];
     try {
-      const args = buildLpArgs(filePath, printerName, kind, settings);
+      if (kind === "label" && labelPrintDensity(kind, settings) < 100) {
+        const original = sourceBuffer || (await fs.promises.readFile(filePath));
+        const densityPdf = await buildDensityPdf(original, kind, settings);
+        await fs.promises.mkdir(cacheDir(), { recursive: true });
+        lpFilePath = path.join(
+          cacheDir(),
+          `label-${Date.now()}-${crypto.randomBytes(4).toString("hex")}-density-${labelPrintDensity(kind, settings)}.pdf`
+        );
+        await fs.promises.writeFile(lpFilePath, densityPdf);
+        tempPaths.push(lpFilePath);
+        // De gerenderde pagina heeft al de juiste stand; geen extra lp-rotatie.
+        lpSettings = { ...settings, orientation: "auto" };
+      }
+      const args = buildLpArgs(lpFilePath, printerName, kind, lpSettings);
       const { stdout } = await execFileAsync("lp", args, { timeout: 30000 });
       return { method: "lp", detail: String(stdout || "").trim() };
     } catch (err) {
       const detail = String(err.stderr || err.message || "").trim();
       throw new Error(`lp-fout: ${detail.slice(0, 300) || "onbekende fout"}`);
+    } finally {
+      for (const tempPath of tempPaths) {
+        try {
+          await fs.promises.rm(tempPath, { force: true });
+        } catch {
+          // Opruimen mag het printen niet blokkeren.
+        }
+      }
     }
   }
   if (process.platform === "win32") {
@@ -1127,7 +1196,8 @@ async function printJobInternal(kind, jobId, productionJob) {
   try {
     const downloaded = await downloadJobPdf(kind, job.id, productionJob?.token);
     let filePath = downloaded.filePath;
-    if (process.platform !== "win32" && kind === "label" && settings.rotation) {
+    const densityRenderHandlesRotation = process.platform === "darwin" && kind === "label" && labelPrintDensity(kind, settings) < 100;
+    if (process.platform !== "win32" && kind === "label" && settings.rotation && !densityRenderHandlesRotation) {
       const pdf = await PDFDocument.load(downloaded.buffer);
       for (const page of pdf.getPages()) {
         page.setRotation(degrees((page.getRotation().angle + settings.rotation) % 360));
