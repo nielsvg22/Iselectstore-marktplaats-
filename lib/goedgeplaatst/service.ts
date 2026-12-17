@@ -506,6 +506,19 @@ export async function syncConceptPrice(product: { id: number; variants: { price:
  * the EXISTING ad instead of creating a new one — repeated clicks (double
  * submit, retried request) can never create duplicate advertisements.
  */
+// Explicit, one-off exception to the Dec 8 placement cutoff (2026-12-17):
+// 20 products still active and in stock on the website, created before the
+// cutoff, that were never posted anywhere else (confirmed not in the legacy
+// WooCommerce feed either). Scoped to GoedGeplaatst only — Instagram's own
+// cutoff check (lib/instagram/autoSync.ts) shares isNewEnoughForPlacement
+// but is untouched by this set.
+const CUTOFF_EXCEPTIONS = new Set([
+  "16748067488135", "16748071584135", "16748080759175", "16748088164743", "16748098355591",
+  "16748116705671", "16748135350663", "16748153405831", "16748159009159", "16748170609031",
+  "16748172902791", "16748177555847", "16748227297671", "16748234211719", "16748243124615",
+  "16761734103431", "16761770377607", "16771675029895", "16771675718023", "16771690365319",
+]);
+
 export async function createConceptAd(params: CreateConceptAdParams): Promise<CreateConceptAdResult> {
   if (params.shopifyProductId !== null && params.preview?.shopifyStatus !== "active") {
     throw new GoedgeplaatstConfigError("Zet het Shopify-product eerst op Actief voordat je het naar GoedGeplaatst stuurt.");
@@ -531,7 +544,7 @@ export async function createConceptAd(params: CreateConceptAdParams): Promise<Cr
   // applied) and, for every pre-cutoff product, was throwing here and
   // silently leaving the live Marktplaats ad on its stale, pre-sticker
   // photos forever.
-  if (params.shopifyProductId !== null && !hasSucceededBefore) {
+  if (params.shopifyProductId !== null && !hasSucceededBefore && !CUTOFF_EXCEPTIONS.has(params.shopifyProductId)) {
     const createdAt = Date.parse(params.preview?.shopifyCreatedAt ?? "");
     if (!Number.isFinite(createdAt)) {
       throw new GoedgeplaatstConfigError("De aanmaaktijd van dit Shopify-product kon niet worden vastgesteld.");
