@@ -1,61 +1,67 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createCipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { query } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+const path = "/api/tiktok/callback";
+const cookie = "__Host-tt-login";
+const headers = { "Cache-Control":"no-store", "Referrer-Policy":"no-referrer",
+  "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'", "Content-Type":"text/plain; charset=utf-8" };
+const reply = (s:string, status=400) => new NextResponse(s,{status,headers});
+const account = "iselectstore.nl";
 
-/**
- * Completes the TikTok OAuth handshake for the sandbox test account. Shows
- * the resulting access token/open_id directly in the browser response so it
- * can be copied into the TIKTOK_TEST_* env vars — this is a one-time setup
- * step (same pattern as the Instagram integration's manual token paste),
- * not meant to be a permanent storage mechanism.
- */
-export async function GET(req: NextRequest) {
-  const { searchParams } = req.nextUrl;
-  const code = searchParams.get("code");
-  const error = searchParams.get("error");
-  const errorDescription = searchParams.get("error_description");
-
-  if (error) {
-    return NextResponse.json({ error, error_description: errorDescription }, { status: 400 });
+export async function GET(req:NextRequest) {
+  const { TIKTOK_CLIENT_KEY:client_key, TIKTOK_CLIENT_SECRET:client_secret,
+    TIKTOK_CONNECT_KEY:key, NEXT_PUBLIC_APP_URL:base } = process.env;
+  if (!client_key || !client_secret || !key || !/^[a-f0-9]{64}$/.test(key) || !base?.startsWith("https://"))
+    return reply("TikTok-koppeling nog niet beschikbaar.",503);
+  const redirect_uri = new URL(path,base).href;
+  const p = req.nextUrl.searchParams;
+  const sign = (msg:string) => createHmac("sha256",Buffer.from(key,"hex")).update(msg).digest();
+  const valid = (msg:string,s:string) => /^[a-f0-9]{64}$/.test(s) && timingSafeEqual(Buffer.from(s,"hex"),sign(msg));
+  const now = Math.floor(Date.now()/1000);
+  const expiry = p.get("connect");
+  if (expiry) {
+    if (!/^\d{10}$/.test(expiry) || +expiry <= now || +expiry > now+86400 || !valid("connect:"+expiry,p.get("sig")||""))
+      return reply("Deze link is verlopen of ongeldig. Vraag een nieuwe link aan.",403);
+    const state = randomBytes(32).toString("hex");
+    const until = now+600;
+    const url = new URL("https://www.tiktok.com/v2/auth/authorize/");
+    url.search = new URLSearchParams({client_key,redirect_uri,response_type:"code",scope:"user.info.basic,video.publish",state}).toString();
+    const res = NextResponse.redirect(url,{status:303,headers});
+    res.cookies.set(cookie,until+"."+sign("state:"+state+":"+until).toString("hex"),
+      {secure:true,httpOnly:true,sameSite:"lax",path:"/",maxAge:600});
+    return res;
   }
-  if (!code) {
-    return NextResponse.json({ error: "Ontbrekende code-parameter." }, { status: 400 });
-  }
-
-  const clientKey = process.env.TIKTOK_SANDBOX_CLIENT_KEY;
-  const clientSecret = process.env.TIKTOK_SANDBOX_CLIENT_SECRET;
-  if (!clientKey || !clientSecret) {
-    return NextResponse.json({ error: "TIKTOK_SANDBOX_CLIENT_KEY / TIKTOK_SANDBOX_CLIENT_SECRET niet geconfigureerd." }, { status: 500 });
-  }
-
-  const redirectUri = `${process.env.NEXT_PUBLIC_APP_URL}/api/tiktok/callback`;
-
+  const [until,sig] = (req.cookies.get(cookie)?.value||"").split(".");
+  const state = p.get("state")||"";
+  if (!/^\d{10}$/.test(until) || +until<=now || !/^[a-f0-9]{64}$/.test(state) || !valid("state:"+state+":"+until,sig||""))
+    return reply("Ongeldige of verlopen sessie. Open de koppellink opnieuw.",403);
+  const code=p.get("code");
+  if (!code || p.has("error")) return reply("Geen toestemming ontvangen. Er is niets gekoppeld.");
   try {
-    const tokenRes = await fetch("https://open.tiktokapis.com/v2/oauth/token/", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", "Cache-Control": "no-cache" },
-      body: new URLSearchParams({
-        client_key: clientKey,
-        client_secret: clientSecret,
-        code,
-        grant_type: "authorization_code",
-        redirect_uri: redirectUri,
-      }),
-    });
-    const tokenJson = await tokenRes.json();
-    if (!tokenRes.ok || tokenJson.error) {
-      return NextResponse.json({ error: "Token-uitwisseling mislukt", details: tokenJson }, { status: 400 });
-    }
-    return NextResponse.json({
-      ok: true,
-      access_token: tokenJson.access_token,
-      refresh_token: tokenJson.refresh_token,
-      open_id: tokenJson.open_id,
-      expires_in: tokenJson.expires_in,
-      scope: tokenJson.scope,
-    });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+    const post = async (endpoint:string, body:string, token?:string) => {
+      const r=await fetch("https://open.tiktokapis.com/v2/"+endpoint,{method:"POST",body,redirect:"error",cache:"no-store",
+        signal:AbortSignal.timeout(12000),headers:token?{"Content-Type":"application/json",Authorization:"Bearer "+token}:{"Content-Type":"application/x-www-form-urlencoded"}});
+      if(!r.ok) throw Error();
+      return r.json();
+    };
+    const t=await post("oauth/token/",new URLSearchParams({client_key,client_secret,code,redirect_uri,grant_type:"authorization_code"}).toString());
+    if(!t.access_token || !t.refresh_token || !t.open_id || !t.scope?.split(",").includes("video.publish"))
+      return reply("Geen geldige publicatierechten ontvangen. Er is niets gekoppeld.",403);
+    const c=await post("post/publish/creator_info/query/","{}",t.access_token);
+    if(c.error?.code!=="ok" || !c.data?.creator_username) throw Error();
+    if(c.data.creator_username.toLowerCase()!==account)
+      return reply("Verkeerd account. Wissel naar @iselectstore.nl en open de koppellink opnieuw.",403);
+    const options=c.data.privacy_level_options;
+    if(!Array.isArray(options)) throw Error();
+    const iv=randomBytes(12);
+    const aes=createCipheriv("aes-256-gcm",sign("credentials:v1"),iv);
+    const encrypted=Buffer.concat([iv,aes.update(JSON.stringify({...t,received_at:now})),aes.final(),aes.getAuthTag()]).toString("base64");
+    await query("CREATE TABLE IF NOT EXISTS tiktok_oauth_v1 (account text PRIMARY KEY, encrypted text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())");
+    await query("INSERT INTO tiktok_oauth_v1(account,encrypted) VALUES ($1,$2) ON CONFLICT(account) DO UPDATE SET encrypted=EXCLUDED.encrypted,updated_at=now()",[account,encrypted]);
+    const result=reply("@iselectstore.nl is gekoppeld. Er is niets geplaatst.\nOpenbare zichtbaarheid in de accountopties: "+(options.includes("PUBLIC_TO_EVERYONE")?"ja":"nee")+". Dit bevestigt geen app-audit.",200);
+    result.cookies.set(cookie,"",{maxAge:0,path:"/",secure:true,httpOnly:true});
+    return result;
+  } catch { return reply("Koppeling niet bevestigd. Open de link opnieuw of meld deze fout.",502); }
 }
