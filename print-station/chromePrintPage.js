@@ -32,6 +32,7 @@ function buildChromePrintHtml(entry) {
     docTitle,
     orderNumber,
     settings: (entry && entry.settings) || {},
+    preserveGeometry: Boolean(entry && entry.preserveGeometry),
     pdfBase64: Buffer.from((entry && entry.pdfBuffer) || []).toString("base64"),
   };
 
@@ -332,9 +333,16 @@ async function boot() {
       height: naturalViewport.height * MM_PER_PT,
     };
     const settings = job.settings || {};
-    const explicitRotation = job.kind === "label" ? Number(settings.rotation) || 0 : 0;
+    const preserveGeometry = job.preserveGeometry === true;
+    const explicitRotation = !preserveGeometry && job.kind === "label" ? Number(settings.rotation) || 0 : 0;
     const rotatedMm = explicitRotation % 180 ? { width: naturalMm.height, height: naturalMm.width } : naturalMm;
-    const sheet = resolveSheet(job.kind, settings, rotatedMm);
+    const sheet = preserveGeometry
+      ? {
+          width: naturalMm.width,
+          height: naturalMm.height,
+          orientation: naturalMm.width > naturalMm.height ? "landscape" : "portrait",
+        }
+      : resolveSheet(job.kind, settings, rotatedMm);
 
     const pageStyle = document.createElement("style");
     pageStyle.textContent = "@page { size: " + fmtMm(sheet.width) + "mm " + fmtMm(sheet.height) + "mm; margin: 0; }";
@@ -350,12 +358,13 @@ async function boot() {
       ? Number(settings.printDensity)
       : 100;
     const pageImages = [];
+    const pageBoxes = [];
     for (let number = 1; number <= pdf.numPages; number += 1) {
       const page = number === 1 ? firstPage : await pdf.getPage(number);
       const natural = page.getViewport({ scale: 1 });
       const pageLandscape = natural.width > natural.height;
-      let rotation = (natural.rotation + explicitRotation) % 360;
-      if (!explicitRotation && pageLandscape !== targetLandscape) rotation = (rotation + 90) % 360;
+      let rotation = preserveGeometry ? 0 : (natural.rotation + explicitRotation) % 360;
+      if (!preserveGeometry && !explicitRotation && pageLandscape !== targetLandscape) rotation = (rotation + 90) % 360;
       const viewport = page.getViewport({ scale: scale, rotation: rotation });
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.ceil(viewport.width));
@@ -376,12 +385,14 @@ async function boot() {
         ctx.putImageData(imageData, 0, 0);
       }
       pageImages.push(canvas.toDataURL("image/png"));
+      if (preserveGeometry) pageBoxes.push(Array.from(page.view));
     }
 
     window.__printStationResult = {
       ok: true,
       sheet: { width: sheet.width, height: sheet.height, orientation: sheet.orientation },
       pages: pageImages,
+      pageBoxes: pageBoxes,
     };
 
     const copies = Math.min(10, Math.max(1, Math.round(Number(settings.copies) || 1)));
