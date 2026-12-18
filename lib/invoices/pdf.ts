@@ -210,7 +210,7 @@ export async function buildMarginInvoice(invoice: InvoiceDetails): Promise<Built
     startPage();
   }
   y += 21;
-  const isVatInvoice = Boolean(invoice.vatAmountCents);
+  const isVatInvoice = invoice.vatAmountCents !== undefined;
   // Item- en verzendprijzen zijn winkelbreed inclusief btw (shop.taxes_included);
   // bij een btw-artikel moet "Subtotaal" het bedrag EXCLUSIEF btw tonen, niet
   // dezelfde (inclusief-btw) som als het totaal — anders lijkt Subtotaal = Totaal.
