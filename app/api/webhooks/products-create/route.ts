@@ -67,7 +67,14 @@ export async function POST(req: NextRequest) {
   // action — the DB link is the one source nothing can accidentally copy.
   const isWoocommerceImport = await isLinkedWoocommerceProduct(productId);
 
-  if (!product.metafields_global_title_tag || !product.metafields_global_description_tag) {
+  // Always (re)generate from this product's own data at creation, never only
+  // when blank: Shopify's native "Dupliceren" copies the SOURCE product's SEO
+  // title/description onto the new one, so a non-blank value here is never a
+  // merchant's own custom text (nobody can type SEO copy within the same
+  // instant this webhook fires) — it's stale, wrong-product copy-paste that
+  // must be overwritten, not preserved. Quick Create never sets these fields
+  // itself, so a from-scratch product still starts blank and is unaffected.
+  {
     const price = product.variants?.[0]?.price;
     if (price) {
       await setProductSeo(productId, buildSeoTitle(product.title), buildSeoDescription(product.title, customFields, price))
