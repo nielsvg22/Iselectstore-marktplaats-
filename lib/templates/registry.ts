@@ -394,6 +394,30 @@ const powerbank: ProductTemplate = {
   marktplaatsAttributes: [],
 };
 
+/**
+ * Hoesjes/toetsenbordcovers voor iPad (bv. Apple Magic Keyboard), tot nu toe
+ * onterecht als productType "iPad" of "Accessoire" aangemaakt — "iPad" trekt
+ * het volledige iPad-sjabloon (incl. verplicht storage_gb) erbij, "Accessoire"
+ * heeft helemaal geen GoedGeplaatst-categorie. Dit is een eigen, lichter
+ * sjabloon dat bij GoedGeplaatst-categorie 2261 ("Tablet-hoezen") hoort —
+ * zie lib/goedgeplaatst/categoryMap.ts — en geen opslag/RAM/simkaart-velden
+ * vereist die voor een hoesje niet van toepassing zijn.
+ */
+const tabletCase: ProductTemplate = {
+  productType: "Tablet-hoes",
+  fields: [
+    ...fields("model"),
+    withOptions("screen_size", IPAD_SCREEN_SIZE_OPTIONS),
+    withOptions("color", IPAD_COLOR_OPTIONS),
+    ...fields("condition", "warranty_months", "manufacturer_name", "accessories", "box_included", "cosmetic_notes", "cosmetic_highlight", "sell_price", "new_price"),
+  ],
+  shopifyTitleFields: ["model", "screen_size"],
+  shopifyFeatureFields: ["model", "screen_size", "color", "condition", "warranty_months", "manufacturer_name"],
+  marktplaatsTitleExtraFields: ["warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["warranty_months", "condition", "cosmetic_highlight", "cosmetic_notes", "accessories", "box_included"],
+  marktplaatsAttributes: ["condition", "screen_size"],
+};
+
 export const PRODUCT_TEMPLATES: Record<ShopifyProductType, ProductTemplate> = {
   iPhone: iphone,
   iPad: ipad,
@@ -402,6 +426,7 @@ export const PRODUCT_TEMPLATES: Record<ShopifyProductType, ProductTemplate> = {
   "Mac mini": macmini,
   "Apple Watch": applewatch,
   Powerbank: powerbank,
+  "Tablet-hoes": tabletCase,
 };
 
 export function getTemplate(productType: string): ProductTemplate | undefined {

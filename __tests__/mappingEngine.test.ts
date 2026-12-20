@@ -18,9 +18,11 @@ describe("mock category attributes", () => {
   });
 });
 
-describe("all six product templates are registered", () => {
-  it("covers iPhone, iPad, MacBook, iMac, Mac mini, Apple Watch", () => {
-    expect(Object.keys(PRODUCT_TEMPLATES).sort()).toEqual(["Apple Watch", "MacBook", "Mac mini", "iMac", "iPad", "iPhone"].sort());
+describe("all product templates are registered", () => {
+  it("covers iPhone, iPad, MacBook, iMac, Mac mini, Apple Watch, Powerbank, Tablet-hoes", () => {
+    expect(Object.keys(PRODUCT_TEMPLATES).sort()).toEqual(
+      ["Apple Watch", "MacBook", "Mac mini", "iMac", "iPad", "iPhone", "Powerbank", "Tablet-hoes"].sort()
+    );
   });
 
   it("never puts battery/warranty in shopifyTitleFields", () => {

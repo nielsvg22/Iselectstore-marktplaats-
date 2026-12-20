@@ -163,4 +163,18 @@ export const GOEDGEPLAATST_ATTRIBUTE_MAP: Record<string, Record<string, Attribut
     // simlock/subscription/battery/kastmaat/bandje: geen GoedGeplaatst-
     // attribuut voor deze categorie — ongemapt, niet onze keuze.
   },
+  "Tablet-hoes": {
+    condition: { shopifyField: "condition", transform: conditionTransform },
+    // screenSize-enum bij categoryId 2261 is live bevestigd identiek aan
+    // IPAD_SCREEN_SIZE_OPTIONS ("7 inch".."13 inch") — ons screen_size-veld
+    // is al een dropdown met exact diezelfde waarden, dus geen transform nodig.
+    screenSize: { shopifyField: "screen_size" },
+    // model ("Geschikt voor model") en brand zijn bij deze categorie vrije
+    // tekst (geen enum) — rechtstreeks doorgeven kan dus geen "invalid
+    // value"-fout geven. "type" (bescherming voor/achter/screenprotector)
+    // en "color": geen betrouwbare Shopify-bron — bewust ongemapt, "color"
+    // bestaat sowieso niet als attribuut bij deze categorie.
+    model: { shopifyField: "model" },
+    brand: { shopifyField: "manufacturer_name" },
+  },
 };
