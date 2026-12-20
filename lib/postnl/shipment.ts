@@ -256,6 +256,52 @@ export async function reconcileOrphanedPendingShipment(shop: string, orderId: st
 }
 
 /**
+ * For the rare case where a confirmed PostNL shipment's own label was lost
+ * (e.g. reconcileOrphanedPendingShipment recovered the barcode/tracking from
+ * a human reading PostNL's portal, but PostNL's API has no way to retrieve
+ * the original label PDF afterwards — confirmed against PostNL's own API
+ * docs: Labelling is POST-only, and the Shipping Status API carries no
+ * label/document field). That barcode is still registered at PostNL but can
+ * never physically be printed or handed over, so it will never be scanned —
+ * it's archived here (never deleted, for a clean audit trail) and the row is
+ * moved to a 'voided' status PostNL never uses, so createShipmentForOrder's
+ * own idempotency guard (which only short-circuits on 'confirmed', 'pending',
+ * 'submission_uncertain') treats this order as if no shipment existed yet and
+ * submits a genuinely new, real shipment with a new label/barcode.
+ */
+export async function voidUnusableShipmentAndRecreate(shop: string, orderId: string, reason: string): Promise<ShipmentStatus> {
+  const [row] = await query<ShipmentRow>(
+    `SELECT ${SELECT_COLUMNS} FROM postnl_shipments WHERE shop_domain = $1 AND order_id = $2`,
+    [shop, orderId]
+  );
+  if (!row) throw new Error("Geen bestaande PostNL-zending gevonden voor deze order.");
+  if (row.status !== "confirmed") {
+    throw new Error(`Deze order staat niet op 'confirmed' (huidige status: ${row.status}) — dit is alleen bedoeld voor een bevestigde zending waarvan het label onherstelbaar verloren is.`);
+  }
+
+  await query(
+    `INSERT INTO postnl_shipment_voids (
+       shop_domain, order_id, order_name, barcode, tracking_number, tracking_url, product_code,
+       insured_value_cents, delivery_code_status, insurance_status, registration_status,
+       registration_details, original_created_at, reason
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [
+      shop, orderId, row.order_name, row.barcode, row.tracking_number, row.tracking_url, row.product_code,
+      row.insured_value_cents, row.delivery_code_status, row.insurance_status, row.registration_status,
+      JSON.stringify(row.registration_details), row.created_at, reason,
+    ]
+  );
+
+  await query(
+    `UPDATE postnl_shipments SET status = 'voided', error_message = $1, updated_at = now()
+     WHERE shop_domain = $2 AND order_id = $3`,
+    [reason, shop, orderId]
+  );
+
+  return createShipmentForOrder(shop, orderId);
+}
+
+/**
  * Reconciliation sweep for shipments stuck in 'pending' with no barcode —
  * the exact symptom of a server process being killed mid-request to PostNL
  * (see reconcileOrphanedPendingShipment's header comment). A 'pending' claim
