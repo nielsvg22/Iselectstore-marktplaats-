@@ -1,7 +1,7 @@
 import { query } from "../db";
 import { automaticPostnlRates, isAutomaticPostnlEnabled } from "./autoEligibility";
 import { getPostnlSettings } from "./settingsService";
-import { createShipmentForOrder, recheckShipmentRegistration, attemptAutoFulfillment } from "./shipment";
+import { createShipmentForOrder, recheckShipmentRegistration, attemptAutoFulfillment, flagStalePendingPostnlShipments } from "./shipment";
 import { claimPrintstationLabelRecheck, productionPrintingEnabled } from "../printMobile/production";
 
 export async function enqueuePaidPostnlOrder(shop: string, orderId: string, orderName: string, shippingTitles: string[]) {
@@ -68,4 +68,14 @@ export async function processNextPendingPostnlFulfillment(shop: string): Promise
   await recheckShipmentRegistration(shop, job.order_id);
   await attemptAutoFulfillment(shop, job.order_id);
   return true;
+}
+
+/**
+ * See flagStalePendingPostnlShipments()'s own header comment in shipment.ts.
+ * Run on every cron tick — cheap (a single UPDATE ... WHERE, normally
+ * touching zero rows) and keeps a server-restart-orphaned submission from
+ * sitting silently forever instead of surfacing for a human to check.
+ */
+export async function reconcileStalePostnlPendingShipments(shop: string): Promise<number> {
+  return flagStalePendingPostnlShipments(shop);
 }

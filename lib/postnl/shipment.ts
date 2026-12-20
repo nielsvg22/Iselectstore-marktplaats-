@@ -192,6 +192,86 @@ async function saveRegistrationResult(shop: string, orderId: string, result: Reg
   );
 }
 
+/**
+ * Manual recovery for a shipment that was genuinely submitted to PostNL
+ * (confirm=true, a real cost already incurred) but whose response was never
+ * received by us — e.g. the server process was killed (a deploy restart)
+ * mid-request, after PostNL had already processed it. There is no reliable
+ * way to look this up ourselves (PostNL's Shipping Status API only looks up
+ * by barcode or by a "Reference" field we never set — see the 2026-12-20
+ * incident notes), so this takes the barcode from wherever a human actually
+ * found it (Twan's own "Mijn PostNL Zakelijk" account) and reconciles our
+ * own record to match — never creates a second, duplicate shipment.
+ *
+ * Deliberately narrow: only acts on a row genuinely stuck in 'pending' (the
+ * exact symptom of this failure mode) — refuses to touch anything already
+ * confirmed/blocked/errored, so this can't be misused to silently overwrite
+ * a shipment our own system already has a different, conflicting record of.
+ */
+export async function reconcileOrphanedPendingShipment(shop: string, orderId: string, barcode: string): Promise<ShipmentStatus> {
+  const [row] = await query<ShipmentRow>(
+    `SELECT ${SELECT_COLUMNS} FROM postnl_shipments WHERE shop_domain = $1 AND order_id = $2`,
+    [shop, orderId]
+  );
+  if (!row || row.status !== "pending") {
+    throw new Error(`Deze order staat niet (meer) op 'pending' (huidige status: ${row?.status ?? "onbekend"}) — reconciliation is alleen bedoeld voor een vastgelopen pending-zending.`);
+  }
+
+  const settings = await getPostnlSettings();
+  await query(
+    `UPDATE postnl_shipments SET status = 'confirmed', barcode = $1, tracking_number = $1,
+       tracking_url = $2, error_message = NULL, block_reason = NULL, updated_at = now()
+     WHERE shop_domain = $3 AND order_id = $4`,
+    [barcode, `https://jouw.postnl.nl/track-and-trace/${barcode}-${settings.senderCountry}-NL`, shop, orderId]
+  );
+
+  const registration = await verifyShipmentRegistration({
+    barcode,
+    testMode: false,
+    wasConfirmed: true,
+    productCode: row.product_code ?? "3085",
+    insuredValueCents: row.insurance_status === "not_applicable" ? null : row.insured_value_cents,
+    deliveryCodeRequired: row.delivery_code_status !== "not_applicable",
+    productOptionCharacteristic: settings.productOptionCharacteristic,
+    productOptionOption: settings.productOptionOption,
+  }).catch((err): RegistrationCheckResult => ({
+    status: "check_failed",
+    blocked: row.delivery_code_status !== "not_applicable" || row.insurance_status !== "not_applicable",
+    details: { checkedAt: new Date().toISOString(), expected: { productCode: row.product_code ?? "3085", insuredValueCents: null, characteristic: null, option: null }, mismatches: [], error: err instanceof Error ? err.message : "Onbekende fout bij statuscontrole." },
+  }));
+  await saveRegistrationResult(shop, orderId, registration);
+
+  const outcome = await attemptAutoFulfillment(shop, orderId);
+  if (outcome.outcome === "error") console.error("[postnl-reconcile-fulfillment]", outcome.message);
+
+  return (await getShipmentStatus(shop, orderId))!;
+}
+
+/**
+ * Reconciliation sweep for shipments stuck in 'pending' with no barcode —
+ * the exact symptom of a server process being killed mid-request to PostNL
+ * (see reconcileOrphanedPendingShipment's header comment). A 'pending' claim
+ * is only meant to block a near-simultaneous second submission for a couple
+ * of minutes (see createShipmentForOrder's own docstring) — one still stuck
+ * well past that is never silently retried (that could create a SECOND
+ * real, billed shipment if the first one actually succeeded at PostNL) and
+ * never silently ignored either. It's moved to 'submission_uncertain' with
+ * a clear, actionable message, the same status/message already used for an
+ * ambiguous HTTP response in the catch branch below — surfaced in the
+ * extension exactly like that existing case already is.
+ */
+export async function flagStalePendingPostnlShipments(shop: string): Promise<number> {
+  const rows = await query<{ order_id: string }>(
+    `UPDATE postnl_shipments SET status = 'submission_uncertain',
+       error_message = 'Geen antwoord ontvangen van PostNL (bv. door een herstart tijdens de aanvraag). Controleer bij PostNL of de zending al is aangemaakt voordat een nieuw label wordt gemaakt.',
+       updated_at = now()
+     WHERE shop_domain = $1 AND status = 'pending' AND barcode IS NULL AND created_at < now() - interval '5 minutes'
+     RETURNING order_id`,
+    [shop]
+  );
+  return rows.length;
+}
+
 export type FulfillmentAttemptOutcome =
   | { outcome: "fulfilled"; fulfillmentId: string }
   | { outcome: "already_fulfilled" }
