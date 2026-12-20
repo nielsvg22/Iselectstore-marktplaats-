@@ -153,9 +153,12 @@ export async function getPostnlSettings(): Promise<PostnlSettings> {
 
 /**
  * fulfillmentMode is intentionally excluded from what the settings form can
- * change — Twan's manual fulfilment default must stay the default per the
- * build brief, so this is a config-file/DB-migration-only value, not a
- * clickable toggle that could be flipped by accident.
+ * change — it's a config-file/DB-migration-only value, not a clickable
+ * toggle that could be flipped by accident. Originally always "manual" per
+ * the first build brief; a later brief explicitly asked for automatic
+ * fulfilment (see attemptAutoFulfillment() in shipment.ts), so "automatic"
+ * is now a valid value too — switching to it is still a deliberate,
+ * one-off DB change, never something a stray form submit could trigger.
  */
 export async function updatePostnlSettings(
   patch: Partial<Omit<PostnlSettings, "fulfillmentMode">>

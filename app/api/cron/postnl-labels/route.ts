@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { processNextAutomaticPostnlOrder, recheckNextPrintstationPostnlLabel } from "@/lib/postnl/autoQueue";
+import { processNextAutomaticPostnlOrder, recheckNextPrintstationPostnlLabel, processNextPendingPostnlFulfillment } from "@/lib/postnl/autoQueue";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +14,12 @@ export async function POST(request: NextRequest) {
   const shop = process.env.SHOPIFY_STORE_DOMAIN;
   if (!shop) return NextResponse.json({ error: "Shopify-winkel ontbreekt." }, { status: 503 });
   try {
-    const [processed, rechecked] = await Promise.all([
+    const [processed, rechecked, fulfilled] = await Promise.all([
       processNextAutomaticPostnlOrder(shop),
       recheckNextPrintstationPostnlLabel(shop),
+      processNextPendingPostnlFulfillment(shop),
     ]);
-    return NextResponse.json({ processed, rechecked });
+    return NextResponse.json({ processed, rechecked, fulfilled });
   } catch {
     return NextResponse.json({ error: "De automatische PostNL-controle kon niet worden afgerond." }, { status: 503 });
   }

@@ -99,3 +99,16 @@ ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS registration_status te
 ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS registration_checked_at timestamptz;
 ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS registration_details jsonb;
 ALTER TABLE postnl_sandbox_tests ADD COLUMN IF NOT EXISTS verification_blocked boolean NOT NULL DEFAULT false;
+
+-- Automatic Shopify fulfilment (PostNL as carrier + tracking) once a real
+-- shipment is confirmed AND independently verified — see
+-- lib/postnl/shipment.ts and lib/postnl/autoQueue.ts. Tracked separately
+-- from postnl_shipments.status so a fulfilment failure/retry never
+-- re-triggers a new PostNL shipment submission.
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_status text NOT NULL DEFAULT 'none';
+-- fulfillment_status: none | pending_verification | fulfilled | error
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_id text;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_error text;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_attempted_at timestamptz;
+ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfilled_at timestamptz;

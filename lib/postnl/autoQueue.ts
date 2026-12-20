@@ -1,7 +1,7 @@
 import { query } from "../db";
 import { automaticPostnlRates, isAutomaticPostnlEnabled } from "./autoEligibility";
 import { getPostnlSettings } from "./settingsService";
-import { createShipmentForOrder, recheckShipmentRegistration } from "./shipment";
+import { createShipmentForOrder, recheckShipmentRegistration, attemptAutoFulfillment } from "./shipment";
 import { claimPrintstationLabelRecheck, productionPrintingEnabled } from "../printMobile/production";
 
 export async function enqueuePaidPostnlOrder(shop: string, orderId: string, orderName: string, shippingTitles: string[]) {
@@ -35,5 +35,37 @@ export async function recheckNextPrintstationPostnlLabel(shop: string): Promise<
   if (!orderId) return false;
 
   await recheckShipmentRegistration(shop, orderId);
+  return true;
+}
+
+/**
+ * Reconciliation job for automatic fulfilment (see attemptAutoFulfillment()
+ * in shipment.ts): picks up one confirmed shipment that still needs to be
+ * marked "Fulfilled" — either because verification hadn't settled yet when
+ * the shipment was created (PostNL's Shipping Status indexing delay), or
+ * because an earlier Shopify fulfillmentCreate call failed and needs a
+ * retry. Re-checks registration first (cheap, idempotent) so a shipment
+ * that only just became verifiable gets picked up without waiting for a
+ * human to click "Status controleren". Capped retries happen inside
+ * attemptAutoFulfillment itself (MAX_FULFILLMENT_ATTEMPTS).
+ */
+export async function processNextPendingPostnlFulfillment(shop: string): Promise<boolean> {
+  const [job] = await query<{ order_id: string }>(
+    `UPDATE postnl_shipments SET updated_at = now()
+     WHERE (shop_domain, order_id) = (
+       SELECT shop_domain, order_id FROM postnl_shipments
+       WHERE shop_domain = $1 AND status = 'confirmed'
+         AND fulfillment_status IN ('pending_verification', 'error')
+         AND fulfillment_attempts < 5
+         AND updated_at < now() - interval '2 minutes'
+       ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED
+     )
+     RETURNING order_id`,
+    [shop]
+  );
+  if (!job) return false;
+
+  await recheckShipmentRegistration(shop, job.order_id);
+  await attemptAutoFulfillment(shop, job.order_id);
   return true;
 }

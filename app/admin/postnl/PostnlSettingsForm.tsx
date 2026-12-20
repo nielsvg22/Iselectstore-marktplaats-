@@ -190,7 +190,18 @@ export function PostnlSettingsForm({ initial, keyStatus }: { initial: Settings; 
         <label style={labelStyle()}>Labelomschrijving (gebruik {"{order_number}"} als plaatshouder)</label>
         <input type="text" value={settings.labelDescriptionTemplate} onChange={(e) => setSettings((s) => ({ ...s, labelDescriptionTemplate: e.target.value }))} style={inputStyle()} />
         <label style={labelStyle()}>Fulfilmentmodus</label>
-        <input type="text" value={settings.fulfillmentMode === "manual" ? "Handmatig (standaard, kan hier niet gewijzigd worden)" : settings.fulfillmentMode} disabled style={{ ...inputStyle(), background: "#f3f4f6", color: "#6b7280" }} />
+        <input
+          type="text"
+          value={
+            settings.fulfillmentMode === "manual"
+              ? "Handmatig (kan hier niet gewijzigd worden)"
+              : settings.fulfillmentMode === "automatic"
+                ? "Automatisch — na verificatie direct op Afgehandeld (kan hier niet gewijzigd worden)"
+                : settings.fulfillmentMode
+          }
+          disabled
+          style={{ ...inputStyle(), background: "#f3f4f6", color: "#6b7280" }}
+        />
       </div>
 
       <div style={cardStyle()}>

@@ -6,6 +6,8 @@ import { getOrderForShipment, createFulfillment } from "../shopify/client";
 import { rasterizeLabelPreview } from "./labelPreview";
 import { automaticPostnlBlockReason, automaticPostnlRates } from "./autoEligibility";
 import { verifyShipmentRegistration, RegistrationCheckResult } from "./verification";
+import { buildShipmentProofEmail } from "./shipmentEmail";
+import { createEmailProvider } from "../../services/notifications/emailProviderFactory";
 
 /**
  * enabled        — the setting that would require this is on, but the order doesn't need it.
@@ -188,6 +190,89 @@ async function saveRegistrationResult(shop: string, orderId: string, result: Reg
        verification_blocked = $4 WHERE shop_domain = $5 AND order_id = $6`,
     [result.status, result.details.checkedAt, JSON.stringify(result.details), result.blocked, shop, orderId]
   );
+}
+
+export type FulfillmentAttemptOutcome =
+  | { outcome: "fulfilled"; fulfillmentId: string }
+  | { outcome: "already_fulfilled" }
+  | { outcome: "not_confirmed" }
+  | { outcome: "not_verified" }
+  | { outcome: "max_attempts" }
+  | { outcome: "error"; message: string };
+
+const MAX_FULFILLMENT_ATTEMPTS = 5;
+
+/**
+ * Automatically marks the Shopify order "Fulfilled" with PostNL as carrier
+ * and the real tracking number/URL (via the existing createFulfillment()
+ * GraphQL mutation — unchanged), but ONLY once BOTH of these hold:
+ *   1. postnl_shipments.status = 'confirmed' — a real, non-sandbox
+ *      shipment was actually submitted to PostNL with confirm=true.
+ *   2. registration_status = 'verified' and NOT verification_blocked —
+ *      PostNL's own, separate Shipping Status API independently confirms
+ *      the barcode/product code/insured amount/delivery-code option all
+ *      match what we asked for. A merely "requested" or "unconfirmed"
+ *      service is never good enough to auto-fulfil.
+ *
+ * Gated on settings.fulfillmentMode === "automatic" (opt-in, see
+ * settingsService.ts) — stays fully inert until that's deliberately turned
+ * on, so shipping this code changes no live behaviour by itself.
+ *
+ * Idempotent and retry-safe: fulfillment_status is tracked independently
+ * of postnl_shipments.status, so calling this repeatedly (from the cron
+ * reconciliation job, or after a transient failure) never re-submits a
+ * second PostNL shipment and never calls Shopify's fulfillmentCreate once
+ * fulfillment_status is already 'fulfilled' — and createFulfillment()
+ * itself only targets still-OPEN/IN_PROGRESS fulfillment orders, so even a
+ * concurrent duplicate call can't double-fulfil the same order.
+ */
+export async function attemptAutoFulfillment(shop: string, orderId: string): Promise<FulfillmentAttemptOutcome> {
+  const settings = await getPostnlSettings();
+  if (settings.fulfillmentMode !== "automatic") return { outcome: "not_confirmed" };
+
+  const [row] = await query<{
+    status: string; barcode: string | null; tracking_url: string | null;
+    registration_status: string; verification_blocked: boolean;
+    fulfillment_status: string; fulfillment_attempts: number;
+  }>(
+    `SELECT status, barcode, tracking_url, registration_status, verification_blocked, fulfillment_status, fulfillment_attempts
+     FROM postnl_shipments WHERE shop_domain = $1 AND order_id = $2`,
+    [shop, orderId]
+  );
+  if (!row || row.status !== "confirmed" || !row.barcode) return { outcome: "not_confirmed" };
+  if (row.fulfillment_status === "fulfilled") return { outcome: "already_fulfilled" };
+  if (row.registration_status !== "verified" || row.verification_blocked) {
+    await query(
+      `UPDATE postnl_shipments SET fulfillment_status = 'pending_verification', updated_at = now()
+       WHERE shop_domain = $1 AND order_id = $2 AND fulfillment_status != 'fulfilled'`,
+      [shop, orderId]
+    );
+    return { outcome: "not_verified" };
+  }
+  if (row.fulfillment_status === "error" && row.fulfillment_attempts >= MAX_FULFILLMENT_ATTEMPTS) {
+    return { outcome: "max_attempts" };
+  }
+
+  const trackingUrl = row.tracking_url ?? "";
+  const fulfillment = await createFulfillment(orderId, row.barcode, trackingUrl, settings.notifyCustomer);
+  if ("error" in fulfillment) {
+    console.error("[postnl-fulfillment]", fulfillment.error);
+    await query(
+      `UPDATE postnl_shipments SET fulfillment_status = 'error', fulfillment_error = $1,
+         fulfillment_attempts = fulfillment_attempts + 1, fulfillment_attempted_at = now(), updated_at = now()
+       WHERE shop_domain = $2 AND order_id = $3`,
+      [fulfillment.error.slice(0, 2000), shop, orderId]
+    );
+    return { outcome: "error", message: fulfillment.error };
+  }
+
+  await query(
+    `UPDATE postnl_shipments SET fulfillment_status = 'fulfilled', fulfillment_id = $1, fulfillment_error = NULL,
+       fulfillment_attempted_at = now(), fulfilled_at = now(), updated_at = now()
+     WHERE shop_domain = $2 AND order_id = $3`,
+    [fulfillment.id, shop, orderId]
+  );
+  return { outcome: "fulfilled", fulfillmentId: fulfillment.id };
 }
 
 /**
@@ -418,6 +503,32 @@ export async function createShipmentForOrder(shop: string, orderId: string, auto
       ]
     );
 
+    // Our own proof-of-shipment e-mail to the account holder (Twan) — see
+    // lib/postnl/shipmentEmail.ts's header comment for why this exists
+    // instead of relying on PostNL to send one itself. Only for a real,
+    // confirmed shipment (never a sandbox/test-mode preview), and never
+    // awaited/blocking: a failed send here must not stop the label from
+    // being released to the order.
+    if (confirm && settings.customerEmail) {
+      const trackingUrl = `https://jouw.postnl.nl/track-and-trace/${result.barcode}-${settings.senderCountry}-${receiver.country}`;
+      const { html, text } = buildShipmentProofEmail({
+        orderName: order.name,
+        barcode: result.barcode,
+        trackingUrl,
+        productCode: request.ProductCodeDelivery,
+      });
+      createEmailProvider()
+        .send({
+          to: settings.customerEmail,
+          subject: `PostNL verzendbewijs — ${order.name}`,
+          html,
+          text,
+          attachments: [{ filename: `${result.barcode}.pdf`, content: Buffer.from(result.labelPdfBase64, "base64") }],
+          idempotencyKey: `postnl-proof/${shop}/${orderId}/${result.barcode}`,
+        })
+        .catch((err) => console.error("[postnl-proof-email]", err instanceof Error ? err.message : err));
+    }
+
     // Independent verification via PostNL's separate Shipping Status API —
     // never trust our own submission as proof. For a sandbox preview
     // (confirm=false) this correctly comes back "preview_not_registered"
@@ -457,16 +568,19 @@ export async function createShipmentForOrder(shop: string, orderId: string, auto
     }
     await saveRegistrationResult(shop, orderId, registration);
 
-    if (confirm && (automatic || settings.fulfillmentMode === "manual")) {
-      // Manual fulfilment stays the default — the label/barcode is written
-      // back, but Shopify's own fulfillment is left to staff to mark, not
-      // created automatically here. A sandbox/preview shipment never
-      // reaches this branch at all (confirm is always false there).
-    } else if (confirm) {
-      const trackingUrl = `https://jouw.postnl.nl/track-and-trace/${result.barcode}-${settings.senderCountry}-${receiver.country}`;
-      const fulfillment = await createFulfillment(orderId, result.barcode, trackingUrl, settings.notifyCustomer);
-      if ("error" in fulfillment) {
-        console.error("[postnl-fulfillment]", fulfillment.error);
+    // Automatic Shopify fulfilment — see attemptAutoFulfillment()'s own
+    // header comment for the exact gating (fulfillmentMode === "automatic",
+    // registration_status === "verified", not blocked). Stays a no-op
+    // (manual fulfilment, as before) until that setting is deliberately
+    // turned on. Never for a sandbox/preview shipment (confirm is always
+    // false there, and attemptAutoFulfillment also requires status =
+    // 'confirmed'). If verification hasn't settled yet, this marks the row
+    // 'pending_verification' instead — the cron reconciliation job
+    // (lib/postnl/autoQueue.ts) retries it once verification resolves.
+    if (confirm) {
+      const fulfillOutcome = await attemptAutoFulfillment(shop, orderId);
+      if (fulfillOutcome.outcome === "error") {
+        console.error("[postnl-fulfillment]", fulfillOutcome.message);
       }
     }
 
