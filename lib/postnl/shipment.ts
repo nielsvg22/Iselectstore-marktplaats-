@@ -218,18 +218,26 @@ export async function reconcileOrphanedPendingShipment(shop: string, orderId: st
   }
 
   const settings = await getPostnlSettings();
+  // The orphaned row never reached the post-request UPDATE that normally
+  // stores product_code = request.ProductCodeDelivery (see createShipmentForOrder
+  // below), so it's reconstructed the same way that UPDATE would have chosen it:
+  // settings.productCodeInsured whenever insurance applied, "3085" otherwise.
+  // Falling back to a bare "3085" here would wrongly flag a genuine 3087
+  // (insured + delivery code) shipment as a registration mismatch.
+  const expectedProductCode = row.product_code ?? (row.insurance_status !== "not_applicable" ? settings.productCodeInsured : "3085");
+
   await query(
     `UPDATE postnl_shipments SET status = 'confirmed', barcode = $1, tracking_number = $1,
-       tracking_url = $2, error_message = NULL, block_reason = NULL, updated_at = now()
-     WHERE shop_domain = $3 AND order_id = $4`,
-    [barcode, `https://jouw.postnl.nl/track-and-trace/${barcode}-${settings.senderCountry}-NL`, shop, orderId]
+       tracking_url = $2, product_code = $3, error_message = NULL, block_reason = NULL, updated_at = now()
+     WHERE shop_domain = $4 AND order_id = $5`,
+    [barcode, `https://jouw.postnl.nl/track-and-trace/${barcode}-${settings.senderCountry}-NL`, expectedProductCode, shop, orderId]
   );
 
   const registration = await verifyShipmentRegistration({
     barcode,
     testMode: false,
     wasConfirmed: true,
-    productCode: row.product_code ?? "3085",
+    productCode: expectedProductCode,
     insuredValueCents: row.insurance_status === "not_applicable" ? null : row.insured_value_cents,
     deliveryCodeRequired: row.delivery_code_status !== "not_applicable",
     productOptionCharacteristic: settings.productOptionCharacteristic,
@@ -237,7 +245,7 @@ export async function reconcileOrphanedPendingShipment(shop: string, orderId: st
   }).catch((err): RegistrationCheckResult => ({
     status: "check_failed",
     blocked: row.delivery_code_status !== "not_applicable" || row.insurance_status !== "not_applicable",
-    details: { checkedAt: new Date().toISOString(), expected: { productCode: row.product_code ?? "3085", insuredValueCents: null, characteristic: null, option: null }, mismatches: [], error: err instanceof Error ? err.message : "Onbekende fout bij statuscontrole." },
+    details: { checkedAt: new Date().toISOString(), expected: { productCode: expectedProductCode, insuredValueCents: null, characteristic: null, option: null }, mismatches: [], error: err instanceof Error ? err.message : "Onbekende fout bij statuscontrole." },
   }));
   await saveRegistrationResult(shop, orderId, registration);
 
