@@ -77,11 +77,11 @@ export interface ShipmentPlan extends InsuranceDecision {
  *     by a human) before ANY Belgian shipment can be registered at all.
  *   - Ontvangstcode is never requested for Belgium (PostNL does not offer
  *     it outside NL-domestic shipments).
- *   - If the order's value would require insurance (same thresholds as
- *     NL, for a consistent/understood tiering), the shipment is BLOCKED
- *     rather than sent uninsured or with an unverified insurance
- *     parameter — insuring a Belgian shipment via this API is not yet
- *     confirmed to work.
+ *   - Insurance (PostNL's Amounts/AmountType "02") was empirically
+ *     confirmed against PostNL's own sandbox API to be accepted without
+ *     any validation error for this product code combined with a Belgian
+ *     receiver address, so an order that needs insurance is sent insured
+ *     rather than blocked, exactly like NL.
  *
  * Any other destination remains unsupported (blocked) exactly as before.
  */
@@ -103,14 +103,7 @@ export function decidePostnlShipmentPlan(settings: PostnlSettings, orderValueCen
     if (decision.blocked) {
       return { ...decision, productCode: null };
     }
-    if (decision.insured) {
-      return {
-        insured: false, insuredValueEur: null, deliveryCodeRequired: false, blocked: true,
-        blockReason: `Deze bestelling (€${(orderValueCents / 100).toFixed(2)}) zou verzekerd moeten worden verzonden, maar verzekering voor België is nog niet bevestigd bij PostNL. Controleer deze bestelling handmatig in plaats van ze onverzekerd te versturen.`,
-        productCode: null,
-      };
-    }
-    return { insured: false, insuredValueEur: null, deliveryCodeRequired: false, blocked: false, blockReason: null, productCode: settings.productCodeBelgium.trim() };
+    return { ...decision, deliveryCodeRequired: false, productCode: settings.productCodeBelgium.trim() };
   }
 
   return {

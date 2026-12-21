@@ -45,12 +45,10 @@ describe("decidePostnlShipmentPlan", () => {
     expect(plan).toMatchObject({ blocked: false, insured: false, deliveryCodeRequired: false, productCode: "4946" });
   });
 
-  it("blocks a Belgian shipment that would need insurance, rather than sending it uninsured or guessing at an insurance parameter", () => {
+  it("insures a Belgian shipment that needs it (confirmed via PostNL's own sandbox API to accept Amounts/AmountType 02 for this product code), while still never requesting a delivery code", () => {
     const settings = { ...baseSettings, productCodeBelgium: "4946" };
     const plan = decidePostnlShipmentPlan(settings, 300000, "BE");
-    expect(plan.blocked).toBe(true);
-    expect(plan.productCode).toBeNull();
-    expect(plan.blockReason).toMatch(/verzekering voor België/i);
+    expect(plan).toMatchObject({ blocked: false, insured: true, deliveryCodeRequired: false, productCode: "4946" });
   });
 
   it("blocks any other destination country", () => {

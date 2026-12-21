@@ -256,14 +256,14 @@ export function PostnlSettingsForm({ initial, keyStatus }: { initial: Settings; 
 
       <div style={cardStyle()}>
         <h3 style={{ marginTop: 0 }}>België</h3>
-        <div style={{ background: "#fef3cd", border: "1px solid #f5d87a", borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 13 }}>
-          <strong>Verplicht in te vullen door Twan vóór gebruik:</strong> dit is de PostNL-productcode voor een zending
-          van Nederland naar België. Deze kon niet worden bevestigd via PostNL&apos;s officiële documentatie — vraag de
-          juiste code op bij PostNL (telefonisch, of via je PostNL Zakelijk-contract/portal) voordat je dit invult.
-          Zolang dit veld leeg is, wordt elke Belgische bestelling geblokkeerd met een duidelijke melding in plaats van
-          een gok te wagen. Ontvangstcode is sowieso nooit beschikbaar voor België. Een bestelling die verzekerd zou
-          moeten worden verzonden, wordt ook geblokkeerd (handmatige controle) totdat verzekering voor België
-          eveneens bevestigd is.
+        <div style={{ background: "#eef6ff", border: "1px solid #bcdcff", borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 13 }}>
+          Productcode <strong>4946</strong> ("standaard") is bevestigd tegen PostNL&apos;s eigen sandbox-API: geaccepteerd
+          zonder validatiefout voor een Belgisch afleveradres, inclusief verzekering (Amounts/AmountType 02). De
+          oude, generieke EU-code (4944) wordt door PostNL expliciet geweigerd voor België. Verzekerde Belgische
+          bestellingen worden daarom net als in Nederland automatisch verzekerd verzonden. Ontvangstcode blijft
+          uitgeschakeld voor België — PostNL biedt die dienst niet voor grensoverschrijdende zendingen (bevestigd
+          doordat PostNL&apos;s eigen Shopify-app dit voor België blokkeert). Zolang dit veld leeg is, wordt elke
+          Belgische bestelling geblokkeerd in plaats van een gok te wagen.
         </div>
         <label style={labelStyle()}>PostNL-productcode voor Nederland → België</label>
         <input
