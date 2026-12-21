@@ -13,9 +13,13 @@ interface DeclarationRow {
   datumVerkoop: string;
   product: string;
   bedrag: number;
-  verklaringEigenaar: boolean;
-  verklaringAbonnement: boolean;
-  verklaringThuiskopie: boolean;
+  verklaringEigenaar: boolean | null;
+  verklaringAbonnement: boolean | null;
+  verklaringThuiskopie: boolean | null;
+  verklaring1: boolean | null;
+  verklaring2: boolean | null;
+  verklaring3: boolean | null;
+  verklaring4: boolean | null;
   handtekening: string;
   status: string;
   createdAt: string;
@@ -119,9 +123,22 @@ export default function InkoopverklaringenPage() {
                           <div><b>Postcode / plaats:</b> {row.postcode} {row.woonplaats}</div>
                           <div style={{ marginTop: 8 }}>
                             <b>Verklaringen:</b>{" "}
-                            {row.verklaringEigenaar ? "✅ Eigenaar" : "❌ Eigenaar"}{" · "}
-                            {row.verklaringAbonnement ? "✅ Abonnement" : "❌ Abonnement"}{" · "}
-                            {row.verklaringThuiskopie ? "✅ Thuiskopie" : "❌ Thuiskopie"}
+                            {row.verklaring1 !== null ? (
+                              <>
+                                {row.verklaring1 ? "✅" : "❌"} 1{" · "}
+                                {row.verklaring2 ? "✅" : "❌"} 2{" · "}
+                                {row.verklaring3 ? "✅" : "❌"} 3{" · "}
+                                {row.verklaring4 ? "✅" : "❌"} 4
+                              </>
+                            ) : (
+                              <>
+                                {row.verklaringEigenaar ? "✅ Eigenaar" : "❌ Eigenaar"}{" · "}
+                                {row.verklaringAbonnement ? "✅ Abonnement" : "❌ Abonnement"}{" · "}
+                                {row.verklaringThuiskopie ? "✅ Thuiskopie" : "❌ Thuiskopie"}
+                                {" "}
+                                <span style={{ color: "#9ca3af" }}>(oud formulier)</span>
+                              </>
+                            )}
                           </div>
                           <a
                             href={`/api/inkoopverklaring/${row.id}/pdf?password=${encodeURIComponent(password)}`}

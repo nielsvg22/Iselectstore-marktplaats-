@@ -284,21 +284,41 @@ export async function generateInkoopverklaringPdf(declaration: PurchaseDeclarati
   divider();
 
   // --- Verklaringen ---
+  // Legacy (pre-2026-12-21) rows have verklaring1..4 = null and must keep
+  // showing exactly the three declarations the seller actually signed —
+  // never retroactively replaced, even when this PDF is regenerated later.
   sectionHeading("Verklaringen");
-  const declarations: [boolean, string][] = [
-    [
-      declaration.verklaringEigenaar,
-      "Hierbij verklaar ik als verkoper dat ik de rechtmatige eigenaar ben van de in deze inkoopverklaring gemelde goederen, geen omzetbelasting heb afgetrokken met betrekking tot deze levering, en minstens 18 jaar oud ben.",
-    ],
-    [
-      declaration.verklaringAbonnement,
-      "Daarnaast verklaar ik als verkoper dat, indien de in de inkoopverklaring vermelde goederen op abonnement zijn afgesloten, ik het openstaande toestelkrediet zal afbetalen.",
-    ],
-    [
-      declaration.verklaringThuiskopie,
-      "Ook verklaar ik dat het toestel wat ik verkoop een Nederlands toestel is waar al wettelijke thuiskopieheffing over betaald is.",
-    ],
-  ];
+  const isLegacyFormat = declaration.verklaring1 === null;
+  const declarations: [boolean, string][] = isLegacyFormat
+    ? [
+        [
+          declaration.verklaringEigenaar ?? false,
+          "Hierbij verklaar ik als verkoper dat ik de rechtmatige eigenaar ben van de in deze inkoopverklaring gemelde goederen, geen omzetbelasting heb afgetrokken met betrekking tot deze levering, en minstens 18 jaar oud ben.",
+        ],
+        [
+          declaration.verklaringAbonnement ?? false,
+          "Daarnaast verklaar ik als verkoper dat, indien de in de inkoopverklaring vermelde goederen op abonnement zijn afgesloten, ik het openstaande toestelkrediet zal afbetalen.",
+        ],
+        [
+          declaration.verklaringThuiskopie ?? false,
+          "Ook verklaar ik dat het toestel wat ik verkoop een Nederlands toestel is waar al wettelijke thuiskopieheffing over betaald is.",
+        ],
+      ]
+    : [
+        [declaration.verklaring1 ?? false, "Ik ben 18+, rechtmatig eigenaar en bevoegd de goederen te verkopen."],
+        [
+          declaration.verklaring2 ?? false,
+          "Ik los openstaand toestelkrediet zelf af. Bij blijvende blokkade door niet-aflossen neem ik het toestel terug en betaal ik de inkoopprijs terug.",
+        ],
+        [
+          declaration.verklaring3 ?? false,
+          "Ik verklaar dat het toestel een Nederlands toestel is en dat de wettelijke thuiskopieheffing is betaald.",
+        ],
+        [
+          declaration.verklaring4 ?? false,
+          "Ik verklaar als verkoper dat ik geen omzetbelasting heb afgetrokken ter zake van de levering van de in deze inkoopverklaring vermelde goederen.",
+        ],
+      ];
   const declTextW = innerW - 58;
   const rowStartY = cy;
   const rowHeights: number[] = declarations.map(([, t]) => wrapText(t, regular, 10, declTextW).length * 13 + 20);

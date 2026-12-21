@@ -110,9 +110,10 @@ export async function POST(req: NextRequest) {
   const datumVerkoop = String(body.datumVerkoop || "").trim();
   const product = String(body.product || "").trim();
   const bedrag = Number(body.bedrag);
-  const verklaringEigenaar = Boolean(body.verklaringEigenaar);
-  const verklaringAbonnement = Boolean(body.verklaringAbonnement);
-  const verklaringThuiskopie = Boolean(body.verklaringThuiskopie);
+  const verklaring1 = Boolean(body.verklaring1);
+  const verklaring2 = Boolean(body.verklaring2);
+  const verklaring3 = Boolean(body.verklaring3);
+  const verklaring4 = Boolean(body.verklaring4);
   const handtekening = String(body.handtekening || "");
 
   if (!voornaam || !achternaam || !adres || !postcode || !woonplaats || !product) {
@@ -127,7 +128,7 @@ export async function POST(req: NextRequest) {
   if (!Number.isFinite(bedrag) || bedrag <= 0) {
     return fail(origin, 400, "invalid_amount", "Voer een geldig bedrag in.");
   }
-  if (!verklaringEigenaar || !verklaringAbonnement || !verklaringThuiskopie) {
+  if (!verklaring1 || !verklaring2 || !verklaring3 || !verklaring4) {
     return fail(origin, 400, "declarations_required", "Alle verklaringen moeten worden geaccepteerd.");
   }
   if (!handtekening || !handtekening.startsWith("data:image/")) {
@@ -145,9 +146,10 @@ export async function POST(req: NextRequest) {
       datumVerkoop,
       product,
       bedrag,
-      verklaringEigenaar,
-      verklaringAbonnement,
-      verklaringThuiskopie,
+      verklaring1,
+      verklaring2,
+      verklaring3,
+      verklaring4,
       handtekening,
     });
 
