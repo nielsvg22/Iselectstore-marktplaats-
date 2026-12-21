@@ -571,7 +571,11 @@ export async function createShipmentForOrder(shop: string, orderId: string, auto
 
   if (!claim) return (await getShipmentStatus(shop, orderId))!;
 
-  const productOptions = decision.insured || decision.deliveryCodeRequired
+  // Characteristic 004/Option 020 is the NL-domestic "ontvangstcode"
+  // ProductOption — never send it for a non-NL destination (e.g. Belgium),
+  // even when `insured` alone would otherwise trigger it below for NL.
+  // This condition is NL's own existing behaviour, left exactly as-is.
+  const productOptions = receiver.countryCode === "NL" && (decision.insured || decision.deliveryCodeRequired)
     ? [{ Characteristic: settings.productOptionCharacteristic, Option: settings.productOptionOption }]
     : undefined;
 
