@@ -30,6 +30,7 @@ interface Settings {
   productCodeInsured: string;
   productOptionCharacteristic: string;
   productOptionOption: string;
+  productCodeBelgium: string | null;
   fulfillmentMode: string;
   notifyCustomer: boolean;
   testMode: boolean;
@@ -251,6 +252,27 @@ export function PostnlSettingsForm({ initial, keyStatus }: { initial: Settings; 
           <input type="checkbox" checked={settings.notifyCustomer} onChange={(e) => setSettings((s) => ({ ...s, notifyCustomer: e.target.checked }))} />
           Klant via Shopify laten notificeren bij fulfilment (uit = geen dubbele notificatie naast PostNL&apos;s eigen ontvangstcode-bericht)
         </label>
+      </div>
+
+      <div style={cardStyle()}>
+        <h3 style={{ marginTop: 0 }}>België</h3>
+        <div style={{ background: "#fef3cd", border: "1px solid #f5d87a", borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 13 }}>
+          <strong>Verplicht in te vullen door Twan vóór gebruik:</strong> dit is de PostNL-productcode voor een zending
+          van Nederland naar België. Deze kon niet worden bevestigd via PostNL&apos;s officiële documentatie — vraag de
+          juiste code op bij PostNL (telefonisch, of via je PostNL Zakelijk-contract/portal) voordat je dit invult.
+          Zolang dit veld leeg is, wordt elke Belgische bestelling geblokkeerd met een duidelijke melding in plaats van
+          een gok te wagen. Ontvangstcode is sowieso nooit beschikbaar voor België. Een bestelling die verzekerd zou
+          moeten worden verzonden, wordt ook geblokkeerd (handmatige controle) totdat verzekering voor België
+          eveneens bevestigd is.
+        </div>
+        <label style={labelStyle()}>PostNL-productcode voor Nederland → België</label>
+        <input
+          type="text"
+          placeholder="Nog niet ingesteld — Belgische bestellingen worden geblokkeerd"
+          value={settings.productCodeBelgium ?? ""}
+          onChange={(e) => setSettings((s) => ({ ...s, productCodeBelgium: e.target.value || null }))}
+          style={inputStyle()}
+        />
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>

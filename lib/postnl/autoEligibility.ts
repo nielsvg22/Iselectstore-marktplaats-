@@ -27,8 +27,8 @@ export function automaticPostnlBlockReason(order: ShipmentOrder, rates: string[]
       order.lineItems.some((item) => !item.requiresShipping || item.giftCard)) {
     return "Controleer deze bestelling handmatig. Automatisch aanmelden ondersteunt geen cadeaubonnen of artikelen zonder verzending.";
   }
-  if (order.shippingAddress?.countryCode !== "NL" || order.currency !== "EUR") {
-    return "Automatische PostNL-aanmelding ondersteunt vooralsnog Nederlandse eurobestellingen.";
+  if (!["NL", "BE"].includes(order.shippingAddress?.countryCode ?? "") || order.currency !== "EUR") {
+    return "Automatische PostNL-aanmelding ondersteunt vooralsnog Nederlandse en Belgische eurobestellingen.";
   }
   if (!/^\d+(?:\.\d{1,2})?$/.test(order.subtotal) || (!order.taxesIncluded && !/^0(?:\.0{1,2})?$/.test(order.totalTax))) {
     return "De verzekerbare productwaarde inclusief eventuele btw moet handmatig worden gecontroleerd.";

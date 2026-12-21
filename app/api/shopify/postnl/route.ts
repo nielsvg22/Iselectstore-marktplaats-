@@ -5,7 +5,7 @@ import { getShipmentStatus, createShipmentForOrder, recheckShipmentRegistration 
 import { postnlLabelPath, postnlLabelPreviewPath } from "@/lib/postnl/labelLink";
 import { getOrderForShipment } from "@/lib/shopify/client";
 import { getPostnlSettings } from "@/lib/postnl/settingsService";
-import { decideInsurance } from "@/lib/postnl/insurance";
+import { decideInsurance, decidePostnlShipmentPlan } from "@/lib/postnl/insurance";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = handleExtensionOptions;
@@ -49,12 +49,12 @@ export async function GET(request: NextRequest) {
     getPostnlSettings(),
   ]);
 
-  let preview: ReturnType<typeof decideInsurance> | null = null;
+  let preview: ReturnType<typeof decidePostnlShipmentPlan> | null = null;
   const decimal = /^\d+(?:\.\d{1,2})?$/;
   let realOrderValueCents: number | null = null;
   if (order && order.lineItems.length > 0 && order.lineItems.every(item => decimal.test(item.price) && !item.giftCard)) {
     realOrderValueCents = order.lineItems.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0);
-    preview = decideInsurance(settings, realOrderValueCents);
+    preview = decidePostnlShipmentPlan(settings, realOrderValueCents, order.shippingAddress?.countryCode);
   }
 
   // Live recalculation for the sandbox-only "simulated productwaarde" field

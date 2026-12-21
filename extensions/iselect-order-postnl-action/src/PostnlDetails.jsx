@@ -288,6 +288,7 @@ export function PostnlDetails() {
         <>
           <s-section heading={`Bestelling ${order.name}`}>
             <s-stack direction="block" gap="base">
+              <s-text>Bestemmingsland: {order.shippingAddress?.country || "—"}</s-text>
               {order.lineItems.map((item, i) => (
                 <s-stack key={i} direction="inline" gap="base" alignItems="center">
                   {item.imageUrl && <s-thumbnail src={item.imageUrl} alt={item.title} size="base" />}
@@ -337,6 +338,7 @@ export function PostnlDetails() {
           <s-section heading={`Resultaat — ${shipment.orderName || order?.name || ""}`}>
             <s-stack direction="block" gap="tight">
               <s-text fontWeight="bold">{RESULT_STATUS_TEXT[shipment.status] || shipment.status}</s-text>
+              <s-text>Bestemmingsland: {order?.shippingAddress?.country || "—"}</s-text>
               <s-text>Productwaarde: {money(shipment.productValueCents, currency)}</s-text>
               <s-text>Aangevraagd verzekerd bedrag: {money(shipment.insuredValueCents, currency)}</s-text>
               <s-stack direction="inline" gap="tight" alignItems="center">
@@ -413,7 +415,11 @@ export function PostnlDetails() {
               <s-stack direction="block" gap="tight">
                 <s-text>API-versie: {shipment.apiVersion || "—"}</s-text>
                 <s-text>Endpoint: {shipment.endpointUsed || "—"}</s-text>
-                <s-text>Ontvangstcodeparameter: Characteristic 004 / Option 020 (bron: postnl/postnl-magento2, isCodeAtDoor())</s-text>
+                <s-text>
+                  Ontvangstcodeparameter: {order?.shippingAddress?.countryCode === "BE"
+                    ? "Niet van toepassing — PostNL biedt geen ontvangstcode voor België"
+                    : "Characteristic 004 / Option 020 (bron: postnl/postnl-magento2, isCodeAtDoor())"}
+                </s-text>
                 <s-text>PostNL-waarschuwingen: {JSON.stringify(shipment.warnings ?? [])}</s-text>
                 <s-text>PostNL-validatiefouten: {JSON.stringify(shipment.postnlErrors ?? [])}</s-text>
                 <s-divider />

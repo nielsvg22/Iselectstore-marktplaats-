@@ -33,9 +33,13 @@ describe("automatic PostNL eligibility", () => {
     { financialStatus: "PENDING" },
     { test: true },
     { cancelled: true },
-    { shippingAddress: { countryCode: "BE" } },
+    { shippingAddress: { countryCode: "DE" } },
     { taxesIncluded: false, totalTax: "73.29" },
   ])("holds orders for manual processing when needed (%o)", (change) => {
     expect(automaticPostnlBlockReason({ ...order, ...change }, rates)).toBeTruthy();
+  });
+
+  it("also accepts a paid Belgian eurobestelling onto the auto-queue (country/currency gate only — product-code and insurance checks happen in decidePostnlShipmentPlan)", () => {
+    expect(automaticPostnlBlockReason({ ...order, shippingAddress: { countryCode: "BE" } }, rates)).toBeNull();
   });
 });

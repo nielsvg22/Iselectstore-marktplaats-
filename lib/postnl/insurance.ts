@@ -53,3 +53,69 @@ export function decideInsurance(settings: PostnlSettings, orderValueCents: numbe
     blockReason: null,
   };
 }
+
+export interface ShipmentPlan extends InsuranceDecision {
+  /** The PostNL ProductCodeDelivery to submit — null only when blocked. */
+  productCode: string | null;
+}
+
+/**
+ * Destination-aware wrapper around decideInsurance(), added to support
+ * Belgium alongside the existing, UNCHANGED Dutch logic.
+ *
+ * NL keeps using decideInsurance() exactly as before — nothing about its
+ * behaviour changes here.
+ *
+ * BE is a separate product family at PostNL (confirmed to exist via
+ * PostNL's own changelog: senders were required to migrate off the
+ * generic "Parcels EU" code 4944 onto a dedicated "Parcels
+ * Netherlands-Belgium" product by 2022), but the exact product code and
+ * whether/how insurance combines with it could NOT be confirmed from
+ * PostNL's official documentation in this session. Per the explicit
+ * instruction never to invent a product code or silently ship uninsured:
+ *   - settings.productCodeBelgium must be filled in (confirmed with PostNL
+ *     by a human) before ANY Belgian shipment can be registered at all.
+ *   - Ontvangstcode is never requested for Belgium (PostNL does not offer
+ *     it outside NL-domestic shipments).
+ *   - If the order's value would require insurance (same thresholds as
+ *     NL, for a consistent/understood tiering), the shipment is BLOCKED
+ *     rather than sent uninsured or with an unverified insurance
+ *     parameter — insuring a Belgian shipment via this API is not yet
+ *     confirmed to work.
+ *
+ * Any other destination remains unsupported (blocked) exactly as before.
+ */
+export function decidePostnlShipmentPlan(settings: PostnlSettings, orderValueCents: number, countryCode: string | undefined): ShipmentPlan {
+  if (countryCode === "NL") {
+    const decision = decideInsurance(settings, orderValueCents);
+    return { ...decision, productCode: decision.blocked ? null : (decision.insured ? settings.productCodeInsured : "3085") };
+  }
+
+  if (countryCode === "BE") {
+    if (!settings.productCodeBelgium?.trim()) {
+      return {
+        insured: false, insuredValueEur: null, deliveryCodeRequired: false, blocked: true,
+        blockReason: "PostNL-productcode voor België is nog niet ingesteld. Vraag de juiste productcode op bij PostNL (of bekijk je PostNL Zakelijk-contract) en vul deze in bij de PostNL-instellingen voordat Belgische bestellingen automatisch kunnen worden aangemeld.",
+        productCode: null,
+      };
+    }
+    const decision = decideInsurance(settings, orderValueCents);
+    if (decision.blocked) {
+      return { ...decision, productCode: null };
+    }
+    if (decision.insured) {
+      return {
+        insured: false, insuredValueEur: null, deliveryCodeRequired: false, blocked: true,
+        blockReason: `Deze bestelling (€${(orderValueCents / 100).toFixed(2)}) zou verzekerd moeten worden verzonden, maar verzekering voor België is nog niet bevestigd bij PostNL. Controleer deze bestelling handmatig in plaats van ze onverzekerd te versturen.`,
+        productCode: null,
+      };
+    }
+    return { insured: false, insuredValueEur: null, deliveryCodeRequired: false, blocked: false, blockReason: null, productCode: settings.productCodeBelgium.trim() };
+  }
+
+  return {
+    insured: false, insuredValueEur: null, deliveryCodeRequired: false, blocked: true,
+    blockReason: "Automatische PostNL-aanmelding ondersteunt vooralsnog Nederlandse en Belgische eurobestellingen.",
+    productCode: null,
+  };
+}

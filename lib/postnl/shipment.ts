@@ -1,6 +1,6 @@
 import { query } from "../db";
 import { PostnlSettings, getPostnlSettings } from "./settingsService";
-import { decideInsurance } from "./insurance";
+import { decidePostnlShipmentPlan } from "./insurance";
 import { requestPostnlLabel, PostnlApiError, PostnlShipmentRequest } from "./client";
 import { getOrderForShipment, createFulfillment } from "../shopify/client";
 import { rasterizeLabelPreview } from "./labelPreview";
@@ -523,7 +523,7 @@ export async function createShipmentForOrder(shop: string, orderId: string, auto
   }
   const orderValueCents = automatic ? Math.round(Number(order.subtotal) * 100)
     : order.lineItems.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0);
-  const decision = decideInsurance(settings, orderValueCents);
+  const decision = decidePostnlShipmentPlan(settings, orderValueCents, receiver.countryCode);
   if (decision.blocked) {
     await saveBlocked(shop, orderId, order.name, decision.blockReason ?? "Onbekende blokkade.", settings.testMode);
     return (await getShipmentStatus(shop, orderId))!;
@@ -583,7 +583,7 @@ export async function createShipmentForOrder(shop: string, orderId: string, auto
     Contacts: [{ ContactType: "01", Email: contactEmail, TelNr: contactPhone }],
     Amounts: decision.insured && decision.insuredValueEur ? [{ AmountType: "02", Currency: order.currency || "EUR", Value: decision.insuredValueEur }] : undefined,
     ProductOptions: productOptions,
-    ProductCodeDelivery: decision.insured ? settings.productCodeInsured : "3085",
+    ProductCodeDelivery: decision.productCode!,
     CodingText: settings.labelDescriptionTemplate.replace("{order_number}", order.name),
     CustomerOrderNumber: order.name,
   };

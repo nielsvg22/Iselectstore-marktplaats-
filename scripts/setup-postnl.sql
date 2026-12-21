@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS postnl_settings (
   product_code_insured text NOT NULL DEFAULT '3087',
   product_option_characteristic text NOT NULL DEFAULT '004',
   product_option_option text NOT NULL DEFAULT '020',
+  -- PostNL's product code for a Netherlands->Belgium shipment. Left NULL
+  -- until confirmed with PostNL — no shipment code ever invents a value
+  -- here; see decidePostnlShipmentPlan() in lib/postnl/insurance.ts.
+  product_code_belgium text,
   fulfillment_mode text NOT NULL DEFAULT 'manual', -- manual|automatic
   notify_customer boolean NOT NULL DEFAULT false,
   -- Safety gate: while true, every shipment is built and validated but never
@@ -112,3 +116,8 @@ ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_error text;
 ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_attempts integer NOT NULL DEFAULT 0;
 ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfillment_attempted_at timestamptz;
 ALTER TABLE postnl_shipments ADD COLUMN IF NOT EXISTS fulfilled_at timestamptz;
+
+-- Belgium support: PostNL's product code for a Netherlands->Belgium
+-- shipment, left NULL until confirmed with PostNL — see
+-- decidePostnlShipmentPlan() in lib/postnl/insurance.ts.
+ALTER TABLE postnl_settings ADD COLUMN IF NOT EXISTS product_code_belgium text;
