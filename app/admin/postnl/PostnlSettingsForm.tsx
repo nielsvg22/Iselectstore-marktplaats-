@@ -257,7 +257,7 @@ export function PostnlSettingsForm({ initial, keyStatus }: { initial: Settings; 
       <div style={cardStyle()}>
         <h3 style={{ marginTop: 0 }}>België</h3>
         <div style={{ background: "#eef6ff", border: "1px solid #bcdcff", borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 13 }}>
-          Productcode <strong>4946</strong> ("standaard") is bevestigd tegen PostNL&apos;s eigen sandbox-API: geaccepteerd
+          Productcode <strong>4946</strong> (&quot;standaard&quot;) is bevestigd tegen PostNL&apos;s eigen sandbox-API: geaccepteerd
           zonder validatiefout voor een Belgisch afleveradres, inclusief verzekering (Amounts/AmountType 02). De
           oude, generieke EU-code (4944) wordt door PostNL expliciet geweigerd voor België. Verzekerde Belgische
           bestellingen worden daarom net als in Nederland automatisch verzekerd verzonden. Ontvangstcode blijft
