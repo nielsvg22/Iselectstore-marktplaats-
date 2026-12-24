@@ -28,7 +28,7 @@ import {
 } from "@/lib/marktplaats/titleGenerator";
 import { logSync } from "@/lib/logging";
 import { query } from "@/lib/db";
-import { publishToOnlineStore } from "@/services/shopify/publications";
+import { publishToOnlineStore, publishToFacebookInstagram } from "@/services/shopify/publications";
 
 export type ProductStatus = "draft" | "active";
 
@@ -206,6 +206,13 @@ export async function createQuickProduct(
     const message = err instanceof Error ? err.message : String(err);
     warnings.push("Webshop kon niet automatisch worden geselecteerd. Vink het kanaal 'Online Store' handmatig aan in Shopify.");
     await logSync({ shopifyProductId: productId, action: "quick_create_publish_error", message }).catch(() => {});
+  }
+  try {
+    await publishToFacebookInstagram(productId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    warnings.push("Kanaal 'Facebook & Instagram' kon niet automatisch worden geselecteerd. Vink dit handmatig aan in Shopify.");
+    await logSync({ shopifyProductId: productId, action: "quick_create_fb_ig_publish_error", message }).catch(() => {});
   }
 
   let imagesAdded = 0;

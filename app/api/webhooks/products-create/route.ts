@@ -15,7 +15,7 @@ import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
 import { checkTemplateCompletenessAndNotify } from "@/lib/catalog/completenessCheck";
 import { autoFillMissingFieldsFromPhotos } from "@/lib/ai/autoFillFromPhotos";
 import { isLinkedWoocommerceProduct } from "@/lib/woocommerce/productLink";
-import { publishToOnlineStore } from "@/services/shopify/publications";
+import { publishToOnlineStore, publishToFacebookInstagram } from "@/services/shopify/publications";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -86,6 +86,15 @@ export async function POST(req: NextRequest) {
     await publishToOnlineStore(productId).catch((err) => {
       const message = err instanceof Error ? err.message : String(err);
       logSync({ shopifyProductId: productId, action: "online_store_publish_error", message }).catch(() => {});
+    });
+
+    // Same gap, same fix, for the "Facebook & Instagram" channel — Twan
+    // noticed that toggle off too after duplicating a product. Independent
+    // try/catch: a failure here (e.g. the Meta catalog rejecting this
+    // product) must never affect the Online Store publish above or vice versa.
+    await publishToFacebookInstagram(productId).catch((err) => {
+      const message = err instanceof Error ? err.message : String(err);
+      logSync({ shopifyProductId: productId, action: "facebook_instagram_publish_error", message }).catch(() => {});
     });
   }
 
