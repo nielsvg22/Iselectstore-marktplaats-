@@ -28,6 +28,7 @@ import {
 } from "@/lib/marktplaats/titleGenerator";
 import { logSync } from "@/lib/logging";
 import { query } from "@/lib/db";
+import { publishToOnlineStore } from "@/services/shopify/publications";
 
 export type ProductStatus = "draft" | "active";
 
@@ -51,6 +52,8 @@ export interface QuickProductResult {
   shopifyTitle: string;
   marktplaatsTitle: string;
   imagesAdded?: number;
+  /** Best-effort warnings that never undo the already-created product (e.g. the Online Store channel could not be auto-selected). */
+  warnings?: string[];
 }
 
 export interface QuickProductRead {
@@ -191,6 +194,20 @@ export async function createQuickProduct(
   const writes = metafieldsForTemplateData(template, values);
   await setProductMetafields(productId, writes);
 
+  // REST product creation never selects a sales channel — without this, a
+  // new product stays invisible on iselectstore.nl (the Online Store
+  // publication) until someone manually enables it per product in Shopify,
+  // same gap `duplicateProductAsDraft` already works around. Best-effort:
+  // never undo the already-created product over a publish failure.
+  const warnings: string[] = [];
+  try {
+    await publishToOnlineStore(productId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    warnings.push("Webshop kon niet automatisch worden geselecteerd. Vink het kanaal 'Online Store' handmatig aan in Shopify.");
+    await logSync({ shopifyProductId: productId, action: "quick_create_publish_error", message }).catch(() => {});
+  }
+
   let imagesAdded = 0;
   for (const image of input.images ?? []) {
     try {
@@ -219,6 +236,7 @@ export async function createQuickProduct(
     shopifyTitle,
     marktplaatsTitle,
     imagesAdded,
+    warnings: warnings.length > 0 ? warnings : undefined,
   };
 }
 

@@ -15,6 +15,7 @@ import { autoSyncCatalogCondition } from "@/lib/catalog/autoSync";
 import { checkTemplateCompletenessAndNotify } from "@/lib/catalog/completenessCheck";
 import { autoFillMissingFieldsFromPhotos } from "@/lib/ai/autoFillFromPhotos";
 import { isLinkedWoocommerceProduct } from "@/lib/woocommerce/productLink";
+import { publishToOnlineStore } from "@/services/shopify/publications";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -66,6 +67,27 @@ export async function POST(req: NextRequest) {
   // (lib/shopify/client.ts), but can't intercept Shopify's native duplicate
   // action — the DB link is the one source nothing can accidentally copy.
   const isWoocommerceImport = await isLinkedWoocommerceProduct(productId);
+
+  // Covers Shopify's own native "Dupliceren" screen (Twan/Niels' actual
+  // workflow for most new listings, per the comment above): Shopify does
+  // NOT carry a product's sales-channel publications over to the
+  // duplicate, so every duplicated product silently started out invisible
+  // on iselectstore.nl (the Online Store publication) until someone
+  // noticed and ticked the channel on by hand in Shopify Admin. Runs for
+  // every product this webhook sees, not just ones made through our own
+  // quick-create tool (lib/services/shopify/quickProductService.ts has its
+  // own copy of this same call for that path, since Shopify only fires
+  // this webhook once creation is fully committed). Excluded for
+  // WooCommerce imports, same as the social/marketplace auto-publish steps
+  // below — that catalog belongs to the separate BestBuyPhone.nl webshop,
+  // not iselectstore.nl's Online Store channel. Best-effort: a publish
+  // failure never blocks the rest of this webhook, and is only logged.
+  if (!isWoocommerceImport) {
+    await publishToOnlineStore(productId).catch((err) => {
+      const message = err instanceof Error ? err.message : String(err);
+      logSync({ shopifyProductId: productId, action: "online_store_publish_error", message }).catch(() => {});
+    });
+  }
 
   // Always (re)generate from this product's own data at creation, never only
   // when blank: Shopify's native "Dupliceren" copies the SOURCE product's SEO

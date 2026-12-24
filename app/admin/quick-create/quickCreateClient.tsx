@@ -17,6 +17,7 @@ interface CreatedProduct {
   shopifyTitle: string;
   marktplaatsTitle: string;
   imagesAdded?: number;
+  warnings?: string[];
 }
 
 interface QuickCreateClientProps {
@@ -270,6 +271,13 @@ export function QuickCreateClient({ initialProductType, knownProductTypes, store
             </div>
           )}
         </div>
+        {created.warnings && created.warnings.length > 0 && (
+          <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, background: "#fff7ed", border: "1px solid #fdba74", fontSize: 13, color: "#9a3412" }}>
+            {created.warnings.map((w, i) => (
+              <div key={i}>⚠️ {w}</div>
+            ))}
+          </div>
+        )}
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 16, fontSize: 14 }}>
           {storeSubdomain && (
             <a

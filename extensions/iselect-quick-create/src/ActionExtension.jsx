@@ -421,7 +421,7 @@ function QuickCreateAction() {
 
         {result ? (
           <s-banner
-            tone={imageState && imageState.error ? "warning" : busy ? "info" : "success"}
+            tone={imageState && imageState.error ? "warning" : result.warnings && result.warnings.length > 0 ? "warning" : busy ? "info" : "success"}
             heading={busy ? "Product aangemaakt — foto's worden toegevoegd" : imageState && imageState.error ? "Product aangemaakt — controleer de foto's" : "Product aangemaakt"}
           >
             <s-stack direction="block" gap="base">
@@ -438,6 +438,13 @@ function QuickCreateAction() {
                 Status: {result.status} · voorraad: 1
               </s-text>
               {imageState ? <s-text>{imageState.message}</s-text> : null}
+              {result.warnings
+                ? result.warnings.map((w, i) => (
+                    <s-text key={i} tone="critical">
+                      ⚠️ {w}
+                    </s-text>
+                  ))
+                : null}
               {!busy ? (
                 <s-link href={`shopify:admin/products/${String(result.productId).split("/").pop()}`}>
                   Open product in Shopify
