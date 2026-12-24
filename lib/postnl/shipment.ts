@@ -571,11 +571,16 @@ export async function createShipmentForOrder(shop: string, orderId: string, auto
 
   if (!claim) return (await getShipmentStatus(shop, orderId))!;
 
-  // Characteristic 004/Option 020 is the NL-domestic "ontvangstcode"
-  // ProductOption — never send it for a non-NL destination (e.g. Belgium),
-  // even when `insured` alone would otherwise trigger it below for NL.
-  // This condition is NL's own existing behaviour, left exactly as-is.
-  const productOptions = receiver.countryCode === "NL" && (decision.insured || decision.deliveryCodeRequired)
+  // Characteristic 004/Option 020 is the "ontvangstcode" (Delivery Code)
+  // ProductOption. Originally NL-only, since PostNL did not offer Delivery
+  // Code for Belgium when this was built — confirmed (PostNL's own
+  // changelog + a December-2026 sandbox re-test, see decidePostnlShipmentPlan
+  // in insurance.ts) that PostNL extended the service to NL → BE as planned,
+  // so BE now follows the exact same rule as NL's own pre-existing behaviour
+  // (send it whenever insured OR deliveryCodeRequired, not just the latter).
+  // Still never sent for any other destination.
+  const DELIVERY_CODE_COUNTRIES = ["NL", "BE"];
+  const productOptions = DELIVERY_CODE_COUNTRIES.includes(receiver.countryCode ?? "") && (decision.insured || decision.deliveryCodeRequired)
     ? [{ Characteristic: settings.productOptionCharacteristic, Option: settings.productOptionOption }]
     : undefined;
 

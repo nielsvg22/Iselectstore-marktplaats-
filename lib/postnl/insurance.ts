@@ -69,14 +69,23 @@ export interface ShipmentPlan extends InsuranceDecision {
  * BE is a separate product family at PostNL (confirmed to exist via
  * PostNL's own changelog: senders were required to migrate off the
  * generic "Parcels EU" code 4944 onto a dedicated "Parcels
- * Netherlands-Belgium" product by 2022), but the exact product code and
- * whether/how insurance combines with it could NOT be confirmed from
- * PostNL's official documentation in this session. Per the explicit
- * instruction never to invent a product code or silently ship uninsured:
+ * Netherlands-Belgium" product by 2022):
  *   - settings.productCodeBelgium must be filled in (confirmed with PostNL
  *     by a human) before ANY Belgian shipment can be registered at all.
- *   - Ontvangstcode is never requested for Belgium (PostNL does not offer
- *     it outside NL-domestic shipments).
+ *   - Ontvangstcode (Delivery Code) was initially blocked for Belgium here
+ *     because PostNL did not offer it outside NL-domestic shipments at the
+ *     time this was built. PostNL's own changelog (11-08-2026, "Improvements
+ *     to the Delivery Code Service") later announced the SMS-fallback
+ *     feature — and with it, the Delivery Code service itself — would be
+ *     extended from "NL → NL and BE → NL" to also cover "NL → BE" shipments
+ *     "later this quarter" (Q3 2026). Re-tested empirically against PostNL's
+ *     own sandbox (confirm=false) in December 2026: both 4941 and 4946,
+ *     combined with the same ProductOption (Characteristic 004/Option 020)
+ *     used for NL, are now accepted for a Belgian receiver address without
+ *     any validation error — consistent with that rollout having completed.
+ *     Delivery Code for BE therefore now uses the exact same
+ *     settings.deliveryCodeEnabled / settings.deliveryCodeMinValueCents gate
+ *     as NL, computed by decideInsurance() below exactly like for NL.
  *   - Insurance (PostNL's Amounts/AmountType "02") was empirically
  *     confirmed against PostNL's own sandbox API to be accepted without
  *     any validation error for this product code combined with a Belgian
@@ -103,7 +112,7 @@ export function decidePostnlShipmentPlan(settings: PostnlSettings, orderValueCen
     if (decision.blocked) {
       return { ...decision, productCode: null };
     }
-    return { ...decision, deliveryCodeRequired: false, productCode: settings.productCodeBelgium.trim() };
+    return { ...decision, productCode: settings.productCodeBelgium.trim() };
   }
 
   return {

@@ -33,10 +33,10 @@ describe("decidePostnlShipmentPlan", () => {
     expect(plan.blockReason).toMatch(/productcode voor België/i);
   });
 
-  it("never requests a delivery code for Belgium, even when it would be required for an equivalent Dutch order", () => {
+  it("requests a delivery code for Belgium too, now that PostNL offers it for NL → BE (same threshold as NL)", () => {
     const settings = { ...baseSettings, productCodeBelgium: "4946" };
     const plan = decidePostnlShipmentPlan(settings, 30000, "BE");
-    expect(plan.deliveryCodeRequired).toBe(false);
+    expect(plan.deliveryCodeRequired).toBe(true);
   });
 
   it("allows a plain (uninsured) Belgian shipment once a product code is configured", () => {
@@ -45,10 +45,10 @@ describe("decidePostnlShipmentPlan", () => {
     expect(plan).toMatchObject({ blocked: false, insured: false, deliveryCodeRequired: false, productCode: "4946" });
   });
 
-  it("insures a Belgian shipment that needs it (confirmed via PostNL's own sandbox API to accept Amounts/AmountType 02 for this product code), while still never requesting a delivery code", () => {
+  it("insures a Belgian shipment that needs it (confirmed via PostNL's own sandbox API to accept Amounts/AmountType 02 for this product code), and also requests a delivery code above the threshold", () => {
     const settings = { ...baseSettings, productCodeBelgium: "4946" };
     const plan = decidePostnlShipmentPlan(settings, 300000, "BE");
-    expect(plan).toMatchObject({ blocked: false, insured: true, deliveryCodeRequired: false, productCode: "4946" });
+    expect(plan).toMatchObject({ blocked: false, insured: true, deliveryCodeRequired: true, productCode: "4946" });
   });
 
   it("blocks any other destination country", () => {

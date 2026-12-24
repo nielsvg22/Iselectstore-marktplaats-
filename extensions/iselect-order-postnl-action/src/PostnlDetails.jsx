@@ -416,9 +416,7 @@ export function PostnlDetails() {
                 <s-text>API-versie: {shipment.apiVersion || "—"}</s-text>
                 <s-text>Endpoint: {shipment.endpointUsed || "—"}</s-text>
                 <s-text>
-                  Ontvangstcodeparameter: {order?.shippingAddress?.countryCode === "BE"
-                    ? "Niet van toepassing — PostNL biedt geen ontvangstcode voor België"
-                    : "Characteristic 004 / Option 020 (bron: postnl/postnl-magento2, isCodeAtDoor())"}
+                  Ontvangstcodeparameter: Characteristic 004 / Option 020 (bron: postnl/postnl-magento2, isCodeAtDoor()) — PostNL biedt dit sinds 2026 ook voor NL → BE-zendingen
                 </s-text>
                 <s-text>PostNL-waarschuwingen: {JSON.stringify(shipment.warnings ?? [])}</s-text>
                 <s-text>PostNL-validatiefouten: {JSON.stringify(shipment.postnlErrors ?? [])}</s-text>

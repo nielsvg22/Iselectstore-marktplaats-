@@ -260,10 +260,11 @@ export function PostnlSettingsForm({ initial, keyStatus }: { initial: Settings; 
           Productcode <strong>4946</strong> (&quot;standaard&quot;) is bevestigd tegen PostNL&apos;s eigen sandbox-API: geaccepteerd
           zonder validatiefout voor een Belgisch afleveradres, inclusief verzekering (Amounts/AmountType 02). De
           oude, generieke EU-code (4944) wordt door PostNL expliciet geweigerd voor België. Verzekerde Belgische
-          bestellingen worden daarom net als in Nederland automatisch verzekerd verzonden. Ontvangstcode blijft
-          uitgeschakeld voor België — PostNL biedt die dienst niet voor grensoverschrijdende zendingen (bevestigd
-          doordat PostNL&apos;s eigen Shopify-app dit voor België blokkeert). Zolang dit veld leeg is, wordt elke
-          Belgische bestelling geblokkeerd in plaats van een gok te wagen.
+          bestellingen worden daarom net als in Nederland automatisch verzekerd verzonden. Sinds PostNL de
+          ontvangstcode-service heeft uitgebreid naar NL → BE (bevestigd via PostNL&apos;s eigen changelog en een
+          hernieuwde sandboxtest) geldt voor de ontvangstcode dezelfde drempelwaarde-instelling als hierboven voor
+          Nederland. Zolang het productcode-veld hieronder leeg is, wordt elke Belgische bestelling geblokkeerd in
+          plaats van een gok te wagen.
         </div>
         <label style={labelStyle()}>PostNL-productcode voor Nederland → België</label>
         <input
