@@ -36,10 +36,12 @@ async function requestNewToken(): Promise<CachedToken> {
     body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Shopify token refresh failed (${res.status}): ${body}`);
+    throw new Error(`Shopify token refresh failed (${res.status})`);
   }
   const data = (await res.json()) as { access_token: string; expires_in: number };
+  if (!data.access_token || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
+    throw new Error("Invalid Shopify token response");
+  }
   const expiresAtMs = Date.now() + data.expires_in * 1000;
 
   await query(
@@ -52,14 +54,26 @@ async function requestNewToken(): Promise<CachedToken> {
   return { token: data.access_token, expiresAtMs };
 }
 
-/** Returns a Shopify Admin API token guaranteed to be valid for at least REFRESH_BUFFER_MS, refreshing it (and persisting the refresh) if needed. */
-export async function getShopifyAccessToken(): Promise<string> {
-  if (memCache && memCache.expiresAtMs - REFRESH_BUFFER_MS > Date.now()) {
+// Share refreshes across concurrent webhook deliveries in this process.
+let inFlight: Promise<string> | undefined;
+export async function getShopifyAccessToken(rejected?: string): Promise<string> {
+  if (memCache && memCache.token !== rejected && memCache.expiresAtMs - REFRESH_BUFFER_MS > Date.now()) {
     return memCache.token;
   }
+  if (inFlight) {
+    const current = await inFlight;
+    if (current !== rejected) return current;
+    // A concurrent normal lookup may have read the rejected DB token.
+    if (inFlight) return inFlight;
+  }
+  memCache = null;
+  inFlight = loadToken(rejected).finally(() => { inFlight = undefined; });
+  return inFlight;
+}
 
+async function loadToken(rejected?: string): Promise<string> {
   const rows = await query<TokenRow>("SELECT access_token, expires_at FROM shopify_admin_token WHERE id = 1");
-  if (rows[0]) {
+  if (rows[0] && rows[0].access_token !== rejected) {
     const expiresAtMs = new Date(rows[0].expires_at).getTime();
     if (expiresAtMs - REFRESH_BUFFER_MS > Date.now()) {
       memCache = { token: rows[0].access_token, expiresAtMs };

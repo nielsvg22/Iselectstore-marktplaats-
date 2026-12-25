@@ -78,4 +78,47 @@ describe("getShopifyAccessToken", () => {
     const { getShopifyAccessToken } = await import("../lib/shopify/tokenService");
     await expect(getShopifyAccessToken()).rejects.toThrow(/Shopify token refresh failed \(401\)/);
   });
+
+  const stored = (access_token: string) => [{ access_token, expires_at: new Date(Date.now() + 3600000).toISOString() }];
+
+  it("uses a newer database token after rejection without rotating it", async () => {
+    queryMock.mockResolvedValueOnce(stored("old")).mockResolvedValueOnce(stored("new"));
+    const { getShopifyAccessToken } = await import("../lib/shopify/tokenService");
+    expect(await getShopifyAccessToken()).toBe("old");
+    expect(await getShopifyAccessToken("old")).toBe("new");
+    expect(await getShopifyAccessToken("old")).toBe("new");
+    expect(queryMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares a single refresh for concurrent 401 responses even before expiry", async () => {
+    queryMock.mockResolvedValue(stored("old"));
+    global.fetch = vi.fn().mockResolvedValue(Response.json({ access_token: "new", expires_in: 86400 }));
+    const { getShopifyAccessToken } = await import("../lib/shopify/tokenService");
+    await getShopifyAccessToken();
+    expect(await Promise.all([getShopifyAccessToken("old"), getShopifyAccessToken("old")])).toEqual(["new","new"]);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries REST once with the renewed token", async () => {
+    queryMock.mockResolvedValue(stored("old"));
+    const f = vi.fn().mockResolvedValueOnce(new Response("", {status:401}))
+      .mockResolvedValueOnce(Response.json({access_token:"new",expires_in:86400}))
+      .mockResolvedValueOnce(Response.json({shop:{plan_name:"test"}}));
+    global.fetch = f;
+    const { getShopPlan } = await import("../lib/shopify/client");
+    expect((await getShopPlan()).planName).toBe("test");
+    expect(f.mock.calls[2][1].headers["X-Shopify-Access-Token"]).toBe("new");
+  });
+
+  it.each([401,403])("bounds GraphQL auth retries for HTTP %i", async status => {
+    queryMock.mockResolvedValue(stored("old"));
+    const f = vi.fn().mockResolvedValueOnce(new Response("", {status}))
+      .mockResolvedValueOnce(Response.json({access_token:"new",expires_in:86400}))
+      .mockResolvedValueOnce(new Response("", {status}));
+    global.fetch = f;
+    const { getShopifyListingData } = await import("../lib/shopify/client");
+    await expect(getShopifyListingData("123")).rejects.toThrow("Shopify GraphQL " + status);
+    expect(f).toHaveBeenCalledTimes(status === 401 ? 3 : 1);
+    if (status === 401) expect(f.mock.calls[2][1].headers["X-Shopify-Access-Token"]).toBe("new");
+  });
 });

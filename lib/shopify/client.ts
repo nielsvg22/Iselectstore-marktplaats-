@@ -116,7 +116,9 @@ const RATE_LIMIT_MAX_ATTEMPTS = 5;
 const RATE_LIMIT_BASE_DELAY_MS = 1000;
 
 async function shopifyFetchRaw(path: string, init?: RequestInit): Promise<{ data: any; nextPageInfo: string | null }> {
-  const { domain, token, version } = await config();
+  const { domain, version, token: initialToken } = await config();
+  let token = initialToken;
+  let retriedAuth = false;
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(`https://${domain}/admin/api/${version}${path}`, {
       ...init,
@@ -127,6 +129,12 @@ async function shopifyFetchRaw(path: string, init?: RequestInit): Promise<{ data
       },
       cache: "no-store",
     });
+    if (res.status === 401 && !retriedAuth) {
+      retriedAuth = true;
+      await res.text().catch(() => {});
+      token = await getShopifyAccessToken(token);
+      continue;
+    }
     if (res.status === 429 && attempt < RATE_LIMIT_MAX_ATTEMPTS - 1) {
       const retryAfterHeader = res.headers.get("retry-after");
       const retryAfterMs = retryAfterHeader ? Math.ceil(parseFloat(retryAfterHeader) * 1000) : RATE_LIMIT_BASE_DELAY_MS * (attempt + 1);
@@ -667,12 +675,17 @@ export async function setThemeAssetContent(themeId: number, key: string, value: 
 /** Raw GraphQL Admin API call — used for things the REST API doesn't cover (e.g. shop Files, used by image_picker theme settings). */
 async function shopifyGraphQL<T = any>(query: string, variables?: Record<string, unknown>): Promise<T> {
   const { domain, token, version } = await config();
-  const res = await fetch(`https://${domain}/admin/api/${version}/graphql.json`, {
+  const send = (accessToken: string) => fetch(`https://${domain}/admin/api/${version}/graphql.json`, {
     method: "POST",
-    headers: { "X-Shopify-Access-Token": token, "Content-Type": "application/json" },
+    headers: { "X-Shopify-Access-Token": accessToken, "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
     cache: "no-store",
   });
+  let res = await send(token);
+  if (res.status === 401) {
+    await res.text().catch(() => {});
+    res = await send(await getShopifyAccessToken(token));
+  }
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`Shopify GraphQL ${res.status}: ${body}`);
