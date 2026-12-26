@@ -60,6 +60,13 @@ RUN npm ci
 
 COPY . .
 
+# TIJDELIJKE DIAGNOSE (iSelectPay-testtak) — wordt direct na gebruik weer verwijderd.
+RUN echo "=== DEBUG lib/goedgeplaatst ===" && ls -la lib/goedgeplaatst/ \
+    && echo "=== DEBUG lib/templates ===" && ls -la lib/templates/ \
+    && echo "=== DEBUG registry.ts head ===" && head -3 lib/templates/registry.ts \
+    && echo "=== DEBUG tsconfig paths ===" && cat tsconfig.json | grep -A3 '"paths"' \
+    && echo "=== DEBUG cwd ===" && pwd && node -e "console.log(require.resolve('./lib/templates/registry.ts'))" || true
+
 # Fixed, non-$HOME browser location: this is installed while still root, but
 # the app actually runs as the non-root `app` user (via gosu, see
 # entrypoint.sh) — without this, Playwright installs to /root/.cache and the
