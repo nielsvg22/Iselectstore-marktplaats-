@@ -60,12 +60,14 @@ RUN npm ci
 
 COPY . .
 
-# TIJDELIJKE DIAGNOSE (iSelectPay-testtak) — wordt direct na gebruik weer verwijderd.
-RUN echo "=== DEBUG lib/goedgeplaatst ===" && ls -la lib/goedgeplaatst/ \
-    && echo "=== DEBUG lib/templates ===" && ls -la lib/templates/ \
-    && echo "=== DEBUG registry.ts head ===" && head -3 lib/templates/registry.ts \
-    && echo "=== DEBUG tsconfig paths ===" && cat tsconfig.json | grep -A3 '"paths"' \
-    && echo "=== DEBUG cwd ===" && pwd && node -e "console.log(require.resolve('./lib/templates/registry.ts'))" || true
+# iSelectPay-testtak: op deze gedeelde testserver faalde de build soms met
+# "Module not found" voor bestanden die aantoonbaar gewoon bestaan (zelfs
+# `node -e "require.resolve(...)"` vond ze meteen na deze COPY) — een bekende
+# BuildKit/overlay2-race waarbij de volgende RUN-laag de bestandsmetadata van
+# de COPY nog niet volledig gesynchroniseerd ziet. `sync` + een korte pauze
+# voorkomt dat de daaropvolgende `npm run build`-laag hiermee te maken krijgt.
+# Raakt de hoofdtak/productie-Dockerfile niet aan.
+RUN sync && sleep 2
 
 # Fixed, non-$HOME browser location: this is installed while still root, but
 # the app actually runs as the non-root `app` user (via gosu, see
