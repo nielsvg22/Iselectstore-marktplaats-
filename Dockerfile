@@ -81,6 +81,11 @@ RUN if [ "$MARKTPLAATS_BROWSER_TEST" = "true" ]; then \
       echo "MARKTPLAATS_BROWSER_TEST != true — skipping Chromium download."; \
     fi
 
+# iSelectPay-testtak: bouwt soms krap in geheugen op de gedeelde testserver
+# (meerdere apps tegelijk actief) — verhoogt alleen hier Node's heap-limiet
+# tijdens het bouwen. Raakt de hoofdtak/productie-Dockerfile niet aan.
+ENV NODE_OPTIONS=--max-old-space-size=4096
+
 RUN npm run build
 
 # Profile dir (login session) and debug dir live on a mounted volume in
