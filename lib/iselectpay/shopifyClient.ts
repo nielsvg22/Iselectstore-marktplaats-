@@ -103,6 +103,7 @@ export interface IselectPayOrder {
   displayFinancialStatus: string;
   totalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
   customer: { id: string; displayName: string; email: string | null } | null;
+  paymentGatewayNames: string[];
 }
 
 export async function getOrder(orderGid: string): Promise<IselectPayOrder> {
@@ -112,6 +113,7 @@ export async function getOrder(orderGid: string): Promise<IselectPayOrder> {
         id legacyResourceId name displayFinancialStatus
         totalPriceSet { shopMoney { amount currencyCode } }
         customer { id displayName email }
+        paymentGatewayNames
       }
     }`,
     { id: orderGid }

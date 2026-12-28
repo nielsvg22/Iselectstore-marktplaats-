@@ -1,0 +1,24 @@
+# iSelectPay TEST — losse app-config, NIET de productie-app (zie shopify.app.toml).
+# Hoort bij de Shopify Dev Dashboard-app "iSelectPay Test"
+# (client_id a022cfb0877faea3d1e9bbc38a852cfb), geïnstalleerd op de
+# losse testwinkel iselect-test.myshopify.com. Gebruik
+# `shopify app deploy --config iselectpay-test` om alleen de
+# extensions/iselectpay-mollie-thankyou-extensie onder DEZE app te deployen.
+
+client_id = "a022cfb0877faea3d1e9bbc38a852cfb"
+name = "iSelectPay Test"
+application_url = "http://dmajpzexqoronzfk5rsb528z.85.190.105.138.sslip.io"
+embedded = false
+
+[build]
+
+[access_scopes]
+scopes = "read_orders,read_customers"
+
+[auth]
+redirect_urls = [
+  "http://dmajpzexqoronzfk5rsb528z.85.190.105.138.sslip.io/api/auth/callback"
+]
+
+[webhooks]
+api_version = "2024-10"

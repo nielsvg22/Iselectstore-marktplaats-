@@ -1,0 +1,29 @@
+# iSelectPay TEST — toont een "Betaal nu via iDEAL (Mollie, testmodus)"-knop
+# op de bevestigings-/orderstatuspagina, uitsluitend voor orders die iSelectPay
+# als betaalmethode hebben. Hoort bij de iSelectPay-TEST-app (client_id
+# a022cfb0877faea3d1e9bbc38a852cfb), NIET bij de productie-app in
+# shopify.app.toml — zie shopify.app.iselectpay-test.toml.
+#
+# Automatische, klikloze redirect naar een extern domein bleek na onderzoek
+# niet mogelijk binnen Shopify's checkout-extensiesysteem (geen iframe-
+# component beschikbaar buiten chat-targets, en de enige gedocumenteerde
+# redirect gaat alleen naar Shopify's eigen orderstatuspagina) — dit is dus
+# bewust een knop, geen automatische doorverwijzing.
+api_version = "2026-10"
+
+[[extensions]]
+name = "iSelectPay — betaal via iDEAL"
+handle = "iselectpay-mollie-thankyou"
+type = "ui_extension"
+uid = "8e1f6ca5-3b4d-4a1e-9c7f-2d5e8a0b4c6d"
+
+[[extensions.targeting]]
+module = "./src/ThankYou.jsx"
+target = "purchase.thank-you.block.render"
+
+[[extensions.targeting]]
+module = "./src/ThankYou.jsx"
+target = "customer-account.order-status.block.render"
+
+[extensions.capabilities]
+network_access = true

@@ -79,6 +79,9 @@ export async function createPaymentRequest(params: {
   await ensureIselectPaySchema();
 
   const order = await getOrder(params.orderGid);
+  if (!order.paymentGatewayNames.some((name) => name.toLowerCase().includes("iselectpay"))) {
+    throw new IselectPayError(`Order ${order.name} gebruikt geen iSelectPay als betaalmethode.`, "not_iselectpay_order");
+  }
   const amountCents = Math.round(Number(order.totalPriceSet.shopMoney.amount) * 100);
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
     throw new IselectPayError(`Ongeldig orderbedrag: ${order.totalPriceSet.shopMoney.amount}`, "invalid_amount");
