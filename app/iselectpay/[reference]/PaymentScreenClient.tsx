@@ -42,9 +42,36 @@ function formatEur(cents: number): string {
   return (cents / 100).toLocaleString("nl-NL", { style: "currency", currency: "EUR" });
 }
 
+// Bankkeuze is uitsluitend een UX-hulpmiddel (sectie 5 van de opdracht): het
+// past de instructietekst aan per bank, maar opent NOOIT automatisch een
+// bank-app en vult NOOIT gegevens automatisch in — dat is per bank niet
+// betrouwbaar te verifiëren, dus wordt dat ook niet beloofd. Dit blijft in
+// alle gevallen een gewone SEPA-overschrijving, nooit iDEAL.
+const BANKS = [
+  { id: "ing", name: "ING" },
+  { id: "rabobank", name: "Rabobank" },
+  { id: "abnamro", name: "ABN AMRO" },
+  { id: "asn", name: "ASN Bank" },
+  { id: "sns", name: "SNS" },
+  { id: "bunq", name: "Bunq" },
+  { id: "knab", name: "Knab" },
+  { id: "triodos", name: "Triodos Bank" },
+  { id: "overig", name: "Overige bank" },
+] as const;
+
+function bankInitials(name: string): string {
+  return name
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 3)
+    .toUpperCase();
+}
+
 export function PaymentScreenClient(props: Props) {
   const [poll, setPoll] = useState<PollStatus>({ status: props.initialStatus, message: "" });
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [selectedBank, setSelectedBank] = useState<(typeof BANKS)[number] | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(Math.max(0, Math.floor((new Date(props.expiresAt).getTime() - Date.now()) / 1000)));
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 

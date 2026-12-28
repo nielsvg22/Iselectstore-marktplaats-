@@ -65,6 +65,8 @@ export function ensureIselectPaySchema(): Promise<unknown> {
           updated_at timestamptz NOT NULL DEFAULT now(),
           paid_at timestamptz,
           idempotency_key text NOT NULL UNIQUE,
+          mollie_payment_id text,
+          mollie_checkout_url text,
           UNIQUE (shop_domain, order_id)
         );
 
@@ -86,6 +88,9 @@ export function ensureIselectPaySchema(): Promise<unknown> {
           status text NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','completed','failed')),
           created_at timestamptz NOT NULL DEFAULT now()
         );
+
+        ALTER TABLE iselectpay_payment_request ADD COLUMN IF NOT EXISTS mollie_payment_id text;
+        ALTER TABLE iselectpay_payment_request ADD COLUMN IF NOT EXISTS mollie_checkout_url text;
 
         CREATE TABLE IF NOT EXISTS iselectpay_mock_shipment (
           id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

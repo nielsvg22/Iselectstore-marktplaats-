@@ -11,8 +11,14 @@ import { assertAllowedStoreDomain, assertTestModeEnabled, ISELECTPAY_ALLOWED_STO
 import { ensureIselectPaySchema, iselectPayQuery, logIselectPayAudit, withIselectPayTransaction } from "./db";
 import { createManualPayment, getOrder } from "./shopifyClient";
 import { MockBankingAdapter, type MockScenario } from "./banking/mockAdapter";
+import { MollieBankingAdapter } from "./banking/mollieAdapter";
+import { createMolliePayment } from "./mollie/client";
 import type { BankingAdapter } from "./banking/types";
 import { registerMockShipment } from "./printstationMock";
+
+export function isMollieMode(): boolean {
+  return process.env.ISELECTPAY_BANKING_MODE === "mollie_test";
+}
 
 const EXPIRY_MINUTES = 30;
 
@@ -41,6 +47,8 @@ export interface PaymentRequestRow {
   updated_at: string;
   paid_at: string | null;
   idempotency_key: string;
+  mollie_payment_id: string | null;
+  mollie_checkout_url: string | null;
 }
 
 function generatePaymentReference(orderName: string): string {
@@ -158,6 +166,15 @@ export async function setMockScenario(paymentReference: string, scenario: MockSc
 }
 
 function defaultBankingAdapter(): BankingAdapter {
+  if (isMollieMode()) {
+    return new MollieBankingAdapter(async (paymentReference) => {
+      const rows = await iselectPayQuery<{ mollie_payment_id: string | null }>(
+        `SELECT mollie_payment_id FROM iselectpay_payment_request WHERE payment_reference = $1`,
+        [paymentReference]
+      );
+      return rows[0]?.mollie_payment_id ?? null;
+    });
+  }
   return new MockBankingAdapter(async (paymentReference) => {
     const rows = await iselectPayQuery<{ mock_scenario: MockScenario | null; created_at: string }>(
       `SELECT mock_scenario, created_at FROM iselectpay_payment_request WHERE payment_reference = $1`,
@@ -166,6 +183,53 @@ function defaultBankingAdapter(): BankingAdapter {
     if (!rows[0]) return null;
     return { scenario: rows[0].mock_scenario ?? "none", createdAt: new Date(rows[0].created_at) };
   });
+}
+
+/**
+ * Maakt (indien nog niet gedaan) de bijbehorende Mollie-iDEAL-betaling aan
+ * voor een bestaand betaalverzoek en geeft de checkout-URL terug waar de
+ * klant naartoe moet worden gestuurd (vóór de Shopify-bevestigingspagina —
+ * zie de Post-Purchase-extensie). Idempotent: een tweede aanroep geeft de
+ * al bestaande checkout-URL terug in plaats van een dubbele Mollie-betaling
+ * aan te maken.
+ */
+export async function ensureMolliePayment(paymentReference: string, redirectUrl: string, webhookUrl: string): Promise<{ checkoutUrl: string }> {
+  assertTestModeEnabled();
+  if (!isMollieMode()) throw new IselectPayError("Mollie-modus is niet ingeschakeld (ISELECTPAY_BANKING_MODE != mollie_test).", "mollie_disabled");
+
+  const request = await getPaymentRequest(paymentReference);
+  if (!request) throw new IselectPayError(`Betaalverzoek ${paymentReference} niet gevonden.`, "not_found");
+  assertAllowedStoreDomain(request.shop_domain);
+
+  if (request.mollie_checkout_url) {
+    return { checkoutUrl: request.mollie_checkout_url };
+  }
+
+  const payment = await createMolliePayment({
+    amountCents: request.amount_cents,
+    currencyCode: request.currency_code,
+    description: `iSelectStore testorder ${request.order_name}`,
+    paymentReference: request.payment_reference,
+    redirectUrl,
+    webhookUrl,
+  });
+
+  const checkoutUrl = payment._links.checkout?.href;
+  if (!checkoutUrl) throw new IselectPayError("Mollie gaf geen checkout-URL terug.", "mollie_no_checkout_url");
+
+  await iselectPayQuery(
+    `UPDATE iselectpay_payment_request SET mollie_payment_id = $2, mollie_checkout_url = $3, status = 'pending', updated_at = now() WHERE id = $1`,
+    [request.id, payment.id, checkoutUrl]
+  );
+  await logIselectPayAudit({
+    paymentRequestId: request.id,
+    shopDomain: request.shop_domain,
+    action: "mollie_payment_created",
+    result: "ok",
+    message: `Mollie-testbetaling aangemaakt (id ${payment.id}).`,
+  });
+
+  return { checkoutUrl };
 }
 
 export interface CheckResult {
