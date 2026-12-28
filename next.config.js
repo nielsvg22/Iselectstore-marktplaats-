@@ -19,6 +19,15 @@ const nextConfig = {
     ];
   },
   experimental: {
+    // iSelectPay-testtak diagnose: forceert single-threaded compilatie.
+    // Op de Coolify-testserver (12 vCPU's) faalde de build consistent met
+    // willekeurig ogende "Module not found"-fouten voor bestanden die
+    // aantoonbaar bestaan — geheugen, schijfruimte, Node-versie, ulimits en
+    // overlay-timing zijn stuk voor stuk uitgesloten als oorzaak. Dit is het
+    // bekende patroon van een race condition in Next.js' parallelle
+    // webpack-workers, die juist ERGER wordt met meer CPU-kernen.
+    workerThreads: false,
+    cpus: 1,
     serverActions: { allowedOrigins: ["*"] },
     // @napi-rs/canvas ships a native .node binary — must stay external to
     // webpack (which can't parse it) rather than bundled. playwright is kept
