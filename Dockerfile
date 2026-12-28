@@ -86,7 +86,7 @@ RUN if [ "$MARKTPLAATS_BROWSER_TEST" = "true" ]; then \
 # tijdens het bouwen. Raakt de hoofdtak/productie-Dockerfile niet aan.
 ENV NODE_OPTIONS=--max-old-space-size=4096
 
-RUN npm run build
+RUN ulimit -n 65536 2>/dev/null; ulimit -n; npm run build
 
 # Profile dir (login session) and debug dir live on a mounted volume in
 # Coolify so they survive redeploys — see MARKTPLAATS_INTEGRATION.md.
