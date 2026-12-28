@@ -56,11 +56,17 @@ RUN useradd --create-home --shell /bin/bash app
 WORKDIR /app
 
 COPY package.json package-lock.json .npmrc ./
-RUN echo "=== npm config ===" && npm config list -l 2>&1 | grep -i "registry\|proxy"; \
-    echo "=== resolv.conf ===" && cat /etc/resolv.conf; \
-    echo "=== registry reachability ===" && (curl -sI --max-time 10 https://registry.npmjs.org/next || echo "CURL FAILED: $?"); \
-    echo "=== npm ci ===" && npm ci; \
-    echo "=== node_modules package count ===" && ls node_modules | wc -l
+# Root cause found: a Coolify-level NODE_ENV=production env var was being
+# passed into the build as a build-time ARG/ENV, which made `npm ci` silently
+# skip ALL devDependencies (typescript, @types/*, etc. — exactly what Next.js
+# needs to resolve the "@/" path alias during the production build). No
+# error was ever printed; it just installed a fraction of the real dependency
+# tree, causing the "Module not found" errors seen throughout earlier
+# attempts. Removed that env var in Coolify, and belt-and-braces here too:
+# force NODE_ENV empty and --include=dev for this step specifically, so a
+# stray NODE_ENV=production from anywhere else can never cause this again.
+ENV NODE_ENV=
+RUN npm ci --include=dev
 
 COPY . .
 
