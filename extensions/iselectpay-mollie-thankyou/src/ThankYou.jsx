@@ -5,7 +5,7 @@ import { useEffect, useState } from 'preact/hooks';
 // iSelectPay TEST — backend-URL van de testdeployment. Uitsluitend de
 // testomgeving, nooit productie. Bijwerken als de testdeployment ooit een
 // nette domeinnaam krijgt.
-const ISELECTPAY_APP_URL = 'http://dmajpzexqoronzfk5rsb528z.85.190.105.138.sslip.io';
+const ISELECTPAY_APP_URL = 'https://dmajpzexqoronzfk5rsb528z.85.190.105.138.sslip.io';
 
 export default async () => {
   render(<Extension />, document.body);
