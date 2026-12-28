@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureMolliePayment, IselectPayError, isMollieMode } from "@/lib/iselectpay/paymentService";
 import { consumeRateLimit } from "@/lib/rateLimit";
+import { withCors, corsPreflight } from "@/lib/iselectpay/cors";
 
 export const dynamic = "force-dynamic";
 
@@ -17,27 +18,31 @@ function appBaseUrl(): string {
   return url.replace(/\/$/, "");
 }
 
+export async function OPTIONS() {
+  return corsPreflight();
+}
+
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   const rate = consumeRateLimit(`iselectpay:mollie-create:${ip}`, 20, 60_000);
   if (!rate.allowed) {
-    return NextResponse.json({ error: "Te veel verzoeken, probeer het zo opnieuw." }, { status: 429 });
+    return withCors(NextResponse.json({ error: "Te veel verzoeken, probeer het zo opnieuw." }, { status: 429 }));
   }
 
   if (!isMollieMode()) {
-    return NextResponse.json({ error: "Mollie-modus is niet ingeschakeld op deze omgeving." }, { status: 400 });
+    return withCors(NextResponse.json({ error: "Mollie-modus is niet ingeschakeld op deze omgeving." }, { status: 400 }));
   }
 
   let body: { reference?: unknown };
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Ongeldige request body." }, { status: 400 });
+    return withCors(NextResponse.json({ error: "Ongeldige request body." }, { status: 400 }));
   }
 
   const reference = String(body.reference || "");
   if (!reference || !/^ISP-[A-Z0-9-]{1,40}$/.test(reference)) {
-    return NextResponse.json({ error: "Ongeldig of ontbrekend betalingskenmerk." }, { status: 400 });
+    return withCors(NextResponse.json({ error: "Ongeldig of ontbrekend betalingskenmerk." }, { status: 400 }));
   }
 
   try {
@@ -47,10 +52,10 @@ export async function POST(req: NextRequest) {
       `${base}/iselectpay/mollie/return?reference=${encodeURIComponent(reference)}`,
       `${base}/api/iselectpay/mollie/webhook`
     );
-    return NextResponse.json({ ok: true, checkoutUrl });
+    return withCors(NextResponse.json({ ok: true, checkoutUrl }));
   } catch (err) {
     const message = err instanceof Error ? err.message : "Onbekende fout.";
     const status = err instanceof IselectPayError ? 400 : 502;
-    return NextResponse.json({ error: message }, { status });
+    return withCors(NextResponse.json({ error: message }, { status }));
   }
 }
