@@ -1,5 +1,17 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // iSelectPay-testtak diagnose: schakelt webpack's eigen interne
+  // resolve-cache uit. Op de Coolify-testserver faalde de productiebuild
+  // consistent met willekeurig ogende "Module not found"-fouten voor
+  // bestanden die aantoonbaar bestaan — geheugen, schijfruimte, Node-versie,
+  // ulimits, overlay-timing en build-parallellisme zijn stuk voor stuk
+  // uitgesloten als oorzaak via directe tests. Dit is een bekende workaround
+  // voor dit type intermitterende resolutiefout in grote Next.js-builds.
+  webpack: (config) => {
+    config.cache = false;
+    if (config.resolve) config.resolve.unsafeCache = false;
+    return config;
+  },
   // Without this, the browser refuses to let Shopify Admin iframe /admin/**
   // (no explicit frame-ancestors = treated as deny by modern browsers once
   // X-Frame-Options or CSP is expected), so every click "breaks out" of the
