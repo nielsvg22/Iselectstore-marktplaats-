@@ -22,7 +22,7 @@
 # from the same repo via Vercel's own build, unaffected by this file (and
 # never runs server.js — Vercel uses its own serverless infrastructure).
 
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 # Whether to install Xvfb/x11vnc/noVNC/websockify and download Chromium at
 # all — the slowest, heaviest parts of this image. This project has moved
