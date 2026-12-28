@@ -56,7 +56,11 @@ RUN useradd --create-home --shell /bin/bash app
 WORKDIR /app
 
 COPY package.json package-lock.json .npmrc ./
-RUN npm ci
+RUN echo "=== npm config ===" && npm config list -l 2>&1 | grep -i "registry\|proxy"; \
+    echo "=== resolv.conf ===" && cat /etc/resolv.conf; \
+    echo "=== registry reachability ===" && (curl -sI --max-time 10 https://registry.npmjs.org/next || echo "CURL FAILED: $?"); \
+    echo "=== npm ci ===" && npm ci; \
+    echo "=== node_modules package count ===" && ls node_modules | wc -l
 
 COPY . .
 
