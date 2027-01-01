@@ -19,9 +19,9 @@ describe("mock category attributes", () => {
 });
 
 describe("all product templates are registered", () => {
-  it("covers iPhone, iPad, MacBook, iMac, Mac mini, Apple Watch, Powerbank, Tablet-hoes", () => {
+  it("covers iPhone, iPad, MacBook, iMac, Mac mini, Apple Watch, Powerbank, Tablet-hoes, Apple Pencil", () => {
     expect(Object.keys(PRODUCT_TEMPLATES).sort()).toEqual(
-      ["Apple Watch", "MacBook", "Mac mini", "iMac", "iPad", "iPhone", "Powerbank", "Tablet-hoes"].sort()
+      ["Apple Watch", "MacBook", "Mac mini", "iMac", "iPad", "iPhone", "Powerbank", "Tablet-hoes", "Apple Pencil"].sort()
     );
   });
 

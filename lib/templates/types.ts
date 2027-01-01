@@ -13,7 +13,8 @@ export type ShopifyProductType =
   | "Mac mini"
   | "Apple Watch"
   | "Powerbank"
-  | "Tablet-hoes";
+  | "Tablet-hoes"
+  | "Apple Pencil";
 
 export type FieldKind = "text" | "number" | "select" | "boolean" | "textarea";
 

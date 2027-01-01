@@ -12,6 +12,7 @@ export const ALLOWED_AI_FIELDS: Record<ShopifyProductType, string[]> = {
   "Apple Watch": ["watch_series", "watch_case_size", "color", "battery_percentage"],
   Powerbank: ["model"],
   "Tablet-hoes": ["model", "screen_size", "color"],
+  "Apple Pencil": ["model"],
 };
 
 // Shopify metafield type for each AI-fillable field, matching the

@@ -418,6 +418,27 @@ const tabletCase: ProductTemplate = {
   marktplaatsAttributes: ["condition", "screen_size"],
 };
 
+/**
+ * Losse Apple Pencil (1e/2e generatie of Pro) — geen eigen GoedGeplaatst-
+ * categorie bestaat hiervoor (volledige boomstructuur live nagekeken,
+ * 2027-01-01); de dichtstbijzijnde match is categoryId 1743 ("Mobiele
+ * telefoons | Toebehoren en Onderdelen", zie categoryMap.ts). Zelfde reden
+ * als Tablet-hoes om een eigen, lichter sjabloon te hebben in plaats van het
+ * brede, ongemapte producttype "Accessoire" te gebruiken.
+ */
+const applePencil: ProductTemplate = {
+  productType: "Apple Pencil",
+  fields: [
+    { ...FIELD_LIBRARY.model, required: false },
+    ...fields("condition", "warranty_months", "manufacturer_name", "accessories", "box_included", "cosmetic_notes", "cosmetic_highlight", "sell_price", "new_price"),
+  ],
+  shopifyTitleFields: ["model"],
+  shopifyFeatureFields: ["model", "condition", "warranty_months", "manufacturer_name"],
+  marktplaatsTitleExtraFields: ["warranty_months", "cosmetic_highlight"],
+  marktplaatsDescriptionFields: ["warranty_months", "condition", "cosmetic_highlight", "cosmetic_notes", "accessories", "box_included"],
+  marktplaatsAttributes: ["condition"],
+};
+
 export const PRODUCT_TEMPLATES: Record<ShopifyProductType, ProductTemplate> = {
   iPhone: iphone,
   iPad: ipad,
@@ -427,6 +448,7 @@ export const PRODUCT_TEMPLATES: Record<ShopifyProductType, ProductTemplate> = {
   "Apple Watch": applewatch,
   Powerbank: powerbank,
   "Tablet-hoes": tabletCase,
+  "Apple Pencil": applePencil,
 };
 
 export function getTemplate(productType: string): ProductTemplate | undefined {
